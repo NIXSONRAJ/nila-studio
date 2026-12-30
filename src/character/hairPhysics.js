@@ -36,7 +36,7 @@ export class HairDynamics {
 
   setLongWaves(useLong) {
     if (this.longHairMesh) this.longHairMesh.visible = useLong;
-    if (this.updoHairMesh) this.updoHairMesh.visible = !useLong;
+    if (this.updoHairMesh) this.updoHairMesh.visible = true;
   }
 
   addTouchImpulse(vec) {

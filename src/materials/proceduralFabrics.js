@@ -50,9 +50,9 @@ function buildWeaveMaps(type) {
       } else if (type === 'silkSatin') {
         const warp = Math.sin((x / size) * Math.PI * 96);
         const weft = Math.sin((y / size) * Math.PI * 48 + (x % 8) * 0.4);
-        h = 0.5 + 0.14 * warp + 0.06 * weft;
-        rough = 0.24 + 0.08 * (1 - Math.abs(warp));
-        shade = 0.97 + 0.04 * warp;
+        h = 0.5 + 0.16 * warp + 0.06 * weft;
+        rough = 0.46 + 0.10 * (1 - Math.abs(warp));
+        shade = 0.96 + 0.05 * warp;
       } else if (type === 'linen') {
         const slubX = 0.85 + 0.25 * Math.sin(x * 0.17);
         const slubY = 0.85 + 0.25 * Math.sin(y * 0.13);
@@ -183,7 +183,7 @@ export function createFabricMaterial({
     roughness,
     metalness: 0.0,
     sheen,
-    sheenRoughness: weave === 'silkSatin' ? 0.32 : 0.75,
+    sheenRoughness: weave === 'silkSatin' ? 0.48 : 0.75,
     sheenColor: new THREE.Color(sheenColor),
     anisotropy,
     side: THREE.DoubleSide,

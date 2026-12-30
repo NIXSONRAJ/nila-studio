@@ -33,12 +33,12 @@ export class RapierPhysicsWorld {
 
     const specs = [
       { name: 'pelvis', a: 'mixamorigHips', b: 'mixamorigSpine', radius: 0.146, offsetX: 0.0, offsetY: 0.0, offsetZ: -0.025 },
-      { name: 'lGlute', a: 'mixamorigHips', b: 'mixamorigLeftUpLeg', radius: 0.118, offsetX: -0.068, offsetY: -0.045, offsetZ: -0.068 },
-      { name: 'rGlute', a: 'mixamorigHips', b: 'mixamorigRightUpLeg', radius: 0.118, offsetX: 0.068, offsetY: -0.045, offsetZ: -0.068 },
+      { name: 'lGlute', a: 'mixamorigHips', b: 'mixamorigLeftUpLeg', radius: 0.118, offsetX: 0.024, offsetY: -0.045, offsetZ: -0.072 },
+      { name: 'rGlute', a: 'mixamorigHips', b: 'mixamorigRightUpLeg', radius: 0.118, offsetX: -0.024, offsetY: -0.045, offsetZ: -0.072 },
       { name: 'waist', a: 'mixamorigSpine', b: 'mixamorigSpine1', radius: 0.098, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.012 },
       { name: 'chest', a: 'mixamorigSpine1', b: 'mixamorigSpine2', radius: 0.116, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.018 },
-      { name: 'lBust', a: 'mixamorigSpine2', b: 'mixamorigSpine1', radius: 0.088, offsetX: -0.068, offsetY: -0.032, offsetZ: 0.105 },
-      { name: 'rBust', a: 'mixamorigSpine2', b: 'mixamorigSpine1', radius: 0.088, offsetX: 0.068, offsetY: -0.032, offsetZ: 0.105 },
+      { name: 'lBust', a: 'mixamorigSpine2', b: 'mixamorigSpine1', radius: 0.088, offsetX: 0.068, offsetY: -0.032, offsetZ: 0.105 },
+      { name: 'rBust', a: 'mixamorigSpine2', b: 'mixamorigSpine1', radius: 0.088, offsetX: -0.068, offsetY: -0.032, offsetZ: 0.105 },
       { name: 'neck', a: 'mixamorigSpine2', b: 'mixamorigNeck', radius: 0.052, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.0 },
       { name: 'head', a: 'mixamorigNeck', b: 'mixamorigHead', radius: 0.088, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.01 },
       { name: 'lThigh', a: 'mixamorigLeftUpLeg', b: 'mixamorigLeftLeg', radius: 0.096, offsetX: 0.0, offsetY: 0.0, offsetZ: 0.008 },
@@ -112,18 +112,37 @@ export class RapierPhysicsWorld {
 
       c.radius = c.baseRadius * radMul * heightScale;
 
-      _v0.x += c.offsetX * heightScale;
-      _v0.y += c.offsetY * heightScale;
-      _v0.z += c.offsetZ * heightScale;
-      _v1.x += c.offsetX * heightScale;
-      _v1.y += c.offsetY * heightScale;
-      _v1.z += c.offsetZ * heightScale;
+      // Rotate rest-space anatomical offset by bone A's live orientation delta from rest pose
+      _mid.set(c.offsetX * heightScale, c.offsetY * heightScale, c.offsetZ * heightScale);
+      const boneA = rig.getBone(c.a);
+      const restQ = rig.restWorldQuats?.get(c.a);
+      if (boneA && restQ && _mid.lengthSq() > 1e-8) {
+        boneA.getWorldQuaternion(_quat);
+        _dir.set(restQ.x, restQ.y, restQ.z);
+        const invRestQ = new THREE.Quaternion(-restQ.x, -restQ.y, -restQ.z, restQ.w);
+        _quat.multiply(invRestQ);
+        _mid.applyQuaternion(_quat);
+      }
+
+      _v0.add(_mid);
+      _v1.add(_mid);
 
       if (c.name === 'pelvis') {
-        _v0.y -= 0.04 * heightScale;
-        _v0.z -= 0.025 * heightScale;
+        _dir.set(0, -0.04 * heightScale, -0.025 * heightScale);
+        if (boneA && restQ) {
+          boneA.getWorldQuaternion(_quat);
+          _quat.multiply(new THREE.Quaternion(-restQ.x, -restQ.y, -restQ.z, restQ.w));
+          _dir.applyQuaternion(_quat);
+        }
+        _v0.add(_dir);
       } else if (c.name === 'lBust' || c.name === 'rBust') {
-        _v1.y += 0.04 * heightScale;
+        _dir.set(0, 0.04 * heightScale, 0);
+        if (boneA && restQ) {
+          boneA.getWorldQuaternion(_quat);
+          _quat.multiply(new THREE.Quaternion(-restQ.x, -restQ.y, -restQ.z, restQ.w));
+          _dir.applyQuaternion(_quat);
+        }
+        _v1.add(_dir);
       }
 
       c.pA.copy(_v0);

@@ -25,7 +25,8 @@ export class ClothSimulationMesh {
     name,
     geometry,
     material,
-    anchorInfos, // [{ vertexIndex, boneName, localOffset, stiffness }]
+    anchorInfos, // [{ vertexIndex, boneName, localOffset, pinned }]
+    animTargets = [], // [{ vertexIndex, boneName, boneName2?, blend?, weight }]
     stretchCompliance = 0.0004,
     bendCompliance = 0.018,
     damping = 0.965,
@@ -59,6 +60,16 @@ export class ClothSimulationMesh {
         this.invMass[a.vertexIndex] = 0.0;
       }
     }
+
+    this.animTargets = animTargets || [];
+    this.animTargetPos = new Float32Array(this.vertCount * 3);
+    this.animWeights = new Float32Array(this.vertCount);
+    for (const t of this.animTargets) {
+      if (t.vertexIndex >= 0 && t.vertexIndex < this.vertCount) {
+        this.animWeights[t.vertexIndex] = Math.max(this.animWeights[t.vertexIndex], t.weight ?? 0.14);
+      }
+    }
+    this._boneCache = new Map();
 
     this.stretchCompliance = stretchCompliance;
     this.bendCompliance = bendCompliance;
@@ -159,18 +170,28 @@ export class ClothSimulationMesh {
 
   reset(rig, bodyScaleVec, bodyParams) {
     this._syncAnchors(rig, bodyScaleVec, bodyParams, true);
+    const hipsName = this.anchorInfos?.[0]?.boneName || 'mixamorigHips';
     for (let i = 0; i < this.vertCount; i++) {
       const anchor = this.anchorMap.get(i);
-      if (!anchor) {
-        // Place free vertices relative to spine/hip current offset
-        const i3 = i * 3;
+      if (anchor?.pinned) continue;
+      const i3 = i * 3;
+      if (this.animWeights[i] > 0) {
+        this.pos[i3] = this.animTargetPos[i3];
+        this.pos[i3 + 1] = this.animTargetPos[i3 + 1];
+        this.pos[i3 + 2] = this.animTargetPos[i3 + 2];
+      } else if (rig.getBone(hipsName)) {
+        this._transformVertexByBone(i, hipsName, rig, bodyScaleVec, bodyParams, _rel);
+        this.pos[i3] = _rel.x;
+        this.pos[i3 + 1] = _rel.y;
+        this.pos[i3 + 2] = _rel.z;
+      } else {
         this.pos[i3] = this.restPos[i3] * bodyScaleVec.x;
         this.pos[i3 + 1] = this.restPos[i3 + 1] * bodyScaleVec.y;
         this.pos[i3 + 2] = this.restPos[i3 + 2] * bodyScaleVec.z;
-        this.prevPos[i3] = this.pos[i3];
-        this.prevPos[i3 + 1] = this.pos[i3 + 1];
-        this.prevPos[i3 + 2] = this.pos[i3 + 2];
       }
+      this.prevPos[i3] = this.pos[i3];
+      this.prevPos[i3 + 1] = this.pos[i3 + 1];
+      this.prevPos[i3 + 2] = this.pos[i3 + 2];
     }
     this._commitGeometry();
   }
@@ -226,49 +247,89 @@ export class ClothSimulationMesh {
     this.material.needsUpdate = true;
   }
 
+  _getBoneXform(boneName, rig, bodyScaleVec) {
+    let cached = this._boneCache.get(boneName);
+    if (cached) return cached;
+    const bone = rig.getBone(boneName);
+    const restW = rig.restWorldPos.get(boneName);
+    const restQ = rig.restWorldQuats.get(boneName);
+    if (!bone || !restW || !restQ) return null;
+    cached = {
+      curPos: bone.getWorldPosition(new THREE.Vector3()),
+      curQuat: bone.getWorldQuaternion(new THREE.Quaternion()),
+      restWScaled: restW.clone().multiplyScalar(bodyScaleVec.y),
+      restQInv: restQ.clone().invert(),
+    };
+    this._boneCache.set(boneName, cached);
+    return cached;
+  }
+
+  _transformVertexByBone(vi, boneName, rig, bodyScaleVec, bodyParams, out) {
+    const i3 = vi * 3;
+    const rx = this.restPos[i3];
+    const ry = this.restPos[i3 + 1];
+    const rz = this.restPos[i3 + 2];
+
+    let radX = 1.0;
+    let radZ = 1.0;
+    if (ry >= 0.56 && ry < 0.78) {
+      const thighW = 1.0 - Math.abs(ry - 0.67) / 0.12;
+      radX = 1.0 + bodyParams.thighFullness * 0.06 * Math.max(0, thighW);
+      radZ = 1.0 + bodyParams.thighFullness * 0.05 * Math.max(0, thighW);
+    } else if (ry > 0.96 && ry < 1.13) {
+      radX = 1.0 - bodyParams.waistPinch * 0.12;
+      radZ = 1.0 - bodyParams.waistPinch * 0.06;
+    } else if (ry >= 0.78 && ry <= 0.96) {
+      radX = 1.0 + bodyParams.hipWidth * 0.12;
+      radZ = 1.0 + bodyParams.gluteFlow * 0.08;
+    } else if (ry >= 1.13) {
+      radX = 1.0 + bodyParams.shoulders * 0.08;
+      radZ = 1.0 + bodyParams.bustVolume * 0.08;
+    }
+
+    _v2.set(rx * radX * bodyScaleVec.x, ry * bodyScaleVec.y, rz * radZ * bodyScaleVec.z);
+    const xf = this._getBoneXform(boneName, rig, bodyScaleVec);
+    if (xf) {
+      out
+        .copy(_v2)
+        .sub(xf.restWScaled)
+        .applyQuaternion(xf.restQInv)
+        .applyQuaternion(xf.curQuat)
+        .add(xf.curPos);
+      return true;
+    }
+    out.copy(_v2);
+    return false;
+  }
+
   _syncAnchors(rig, bodyScaleVec, bodyParams, snapPrev = false) {
+    this._boneCache.clear();
     for (const a of this.anchorInfos) {
-      const bone = rig.getBone(a.boneName);
-      if (!bone) continue;
+      if (!a.pinned) continue;
+      if (!this._transformVertexByBone(a.vertexIndex, a.boneName, rig, bodyScaleVec, bodyParams, _rel)) continue;
       const i3 = a.vertexIndex * 3;
-      const rx = this.restPos[i3];
-      const ry = this.restPos[i3 + 1];
-      const rz = this.restPos[i3 + 2];
-
-      let radX = 1.0;
-      let radZ = 1.0;
-      if (ry > 0.96 && ry < 1.13) {
-        radX = 1.0 - bodyParams.waistPinch * 0.12;
-        radZ = 1.0 - bodyParams.waistPinch * 0.06;
-      } else if (ry >= 0.78 && ry <= 0.96) {
-        radX = 1.0 + bodyParams.hipWidth * 0.12;
-        radZ = 1.0 + bodyParams.gluteFlow * 0.08;
-      } else if (ry >= 1.13) {
-        radX = 1.0 + bodyParams.shoulders * 0.08;
-        radZ = 1.0 + bodyParams.bustVolume * 0.08;
+      this.pos[i3] = _rel.x;
+      this.pos[i3 + 1] = _rel.y;
+      this.pos[i3 + 2] = _rel.z;
+      if (snapPrev) {
+        this.prevPos[i3] = _rel.x;
+        this.prevPos[i3 + 1] = _rel.y;
+        this.prevPos[i3 + 2] = _rel.z;
       }
+    }
 
-      _v2.set(rx * radX * bodyScaleVec.x, ry * bodyScaleVec.y, rz * radZ * bodyScaleVec.z);
-      // Transform via bone delta from rest world matrix
-      const restW = rig.restWorldPos.get(a.boneName);
-      const restQ = rig.restWorldQuats.get(a.boneName);
-      if (restW && restQ) {
-        bone.getWorldPosition(_curPos);
-        bone.getWorldQuaternion(_curQuat);
-        _restW.copy(restW).multiplyScalar(bodyScaleVec.y);
-        _restQInv.copy(restQ).invert();
-        _rel.copy(_v2).sub(_restW).applyQuaternion(_restQInv).applyQuaternion(_curQuat).add(_curPos);
-        if (a.pinned) {
-          this.pos[i3] = _rel.x;
-          this.pos[i3 + 1] = _rel.y;
-          this.pos[i3 + 2] = _rel.z;
-          if (snapPrev) {
-            this.prevPos[i3] = _rel.x;
-            this.prevPos[i3 + 1] = _rel.y;
-            this.prevPos[i3 + 2] = _rel.z;
-          }
+    for (let k = 0; k < this.animTargets.length; k++) {
+      const t = this.animTargets[k];
+      const i3 = t.vertexIndex * 3;
+      if (!this._transformVertexByBone(t.vertexIndex, t.boneName, rig, bodyScaleVec, bodyParams, _rel)) continue;
+      if (t.boneName2 && t.blend > 0) {
+        if (this._transformVertexByBone(t.vertexIndex, t.boneName2, rig, bodyScaleVec, bodyParams, _v)) {
+          _rel.lerp(_v, t.blend);
         }
       }
+      this.animTargetPos[i3] = _rel.x;
+      this.animTargetPos[i3 + 1] = _rel.y;
+      this.animTargetPos[i3 + 2] = _rel.z;
     }
   }
 
@@ -293,10 +354,11 @@ export class ClothSimulationMesh {
     const windX = windEnabled ? Math.sin(timeSec * 2.1) * 1.4 + 0.7 : 0.0;
     const windZ = windEnabled ? Math.cos(timeSec * 1.7) * 1.0 + 0.4 : 0.0;
     const maxStep = 0.016;
-    const effMargin = Math.max(this.collisionMargin, 0.016);
+    const effMargin = Math.max(this.collisionMargin, 0.009);
+    const animGain = 0.22 + stiffnessFactor * 0.22;
 
     for (let s = 0; s < substeps; s++) {
-      // 1. Predict positions (Verlet + Gravity + Wind + Damping)
+      // 1. Predict positions (Verlet + Gravity + Wind + Damping + Soft AnimDrive)
       for (let i = 0; i < this.vertCount; i++) {
         if (this.invMass[i] === 0) continue;
         const i3 = i * 3;
@@ -317,9 +379,21 @@ export class ClothSimulationMesh {
         this.prevPos[i3 + 2] = this.pos[i3 + 2];
 
         const flutter = windEnabled ? Math.sin(timeSec * 6.5 + this.pos[i3 + 1] * 8.0 + this.pos[i3] * 6.0) * 0.55 : 0;
-        this.pos[i3] += vx + (windX + flutter) * subDt * subDt;
-        this.pos[i3 + 1] += vy - 9.81 * subDt * subDt;
-        this.pos[i3 + 2] += vz + (windZ + flutter * 0.6) * subDt * subDt;
+        let nx = this.pos[i3] + vx + (windX + flutter) * subDt * subDt;
+        let ny = this.pos[i3 + 1] + vy - 9.81 * subDt * subDt;
+        let nz = this.pos[i3 + 2] + vz + (windZ + flutter * 0.6) * subDt * subDt;
+
+        const aw = this.animWeights[i];
+        if (aw > 0) {
+          const pull = Math.min(0.42, aw * animGain);
+          nx += (this.animTargetPos[i3] - nx) * pull;
+          ny += (this.animTargetPos[i3 + 1] - ny) * pull;
+          nz += (this.animTargetPos[i3 + 2] - nz) * pull;
+        }
+
+        this.pos[i3] = nx;
+        this.pos[i3 + 1] = ny;
+        this.pos[i3 + 2] = nz;
       }
 
       // Apply user touch-grab attraction

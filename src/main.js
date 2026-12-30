@@ -19,10 +19,10 @@ const CAMERA_PRESETS = {
 };
 
 const LIGHTING_PRESETS = {
-  editorial: { key: 2.8, fill: 0.95, rim: 2.6, keyColor: '#fff5ea', rimColor: '#ffd9c2', keyPos: [1.6, 2.6, 2.1] },
-  sunlit: { key: 3.3, fill: 1.25, rim: 1.6, keyColor: '#fff0d6', rimColor: '#fff8ee', keyPos: [2.2, 3.0, 1.7] },
-  boutique: { key: 2.3, fill: 1.4, rim: 1.8, keyColor: '#ffffff', rimColor: '#e8effa', keyPos: [0.9, 2.2, 2.4] },
-  rim: { key: 1.6, fill: 0.65, rim: 4.2, keyColor: '#ffe9d6', rimColor: '#fff1de', keyPos: [1.4, 2.3, 1.8] },
+  editorial: { key: 2.05, fill: 0.52, rim: 2.1, keyColor: '#fff4e8', rimColor: '#ffd7be', keyPos: [1.9, 2.5, 1.85] },
+  sunlit: { key: 2.45, fill: 0.78, rim: 1.4, keyColor: '#fff0d6', rimColor: '#fff8ee', keyPos: [2.2, 3.0, 1.7] },
+  boutique: { key: 1.85, fill: 0.95, rim: 1.55, keyColor: '#ffffff', rimColor: '#e8effa', keyPos: [0.9, 2.2, 2.4] },
+  rim: { key: 1.35, fill: 0.42, rim: 3.4, keyColor: '#ffe9d6', rimColor: '#fff1de', keyPos: [1.4, 2.3, 1.8] },
 };
 
 class NilaAtelierApp {
@@ -77,7 +77,7 @@ class NilaAtelierApp {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = true;
 
     await this.renderer.init();
@@ -91,7 +91,7 @@ class NilaAtelierApp {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
       this.scene.environment = envTex;
-      this.scene.environmentIntensity = 0.42;
+      this.scene.environmentIntensity = 0.28;
     } catch {
       // Safe fallback if PMREM unavailable on software context
     }
@@ -111,7 +111,7 @@ class NilaAtelierApp {
     // Architectural studio pedestal & soft shadow floor
     const floorGeo = new THREE.CircleGeometry(2.6, 64);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#e5ded1',
+      color: '#dad2c5',
       roughness: 0.9,
       metalness: 0.02,
     });
@@ -127,12 +127,12 @@ class NilaAtelierApp {
     ring.position.y = 0.002;
     this.scene.add(ring);
 
-    // 3-Point Editorial Lighting (Softbox Key + Warm Fill + Hair/Vellus Rim Halo)
-    this.hemiLight = new THREE.HemisphereLight('#fffaf2', '#b9ad9b', 0.62);
+    // 3-Point Editorial Lighting (Softbox Key + Soft Fill + Hair/Vellus Rim Halo)
+    this.hemiLight = new THREE.HemisphereLight('#fffaf2', '#b9ad9b', 0.44);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight('#fff5ea', 2.4);
-    this.keyLight.position.set(1.6, 2.6, 2.1);
+    this.keyLight = new THREE.DirectionalLight('#fff4e8', 2.05);
+    this.keyLight.position.set(1.9, 2.5, 1.85);
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(2048, 2048);
     this.keyLight.shadow.camera.near = 0.5;
@@ -144,11 +144,11 @@ class NilaAtelierApp {
     this.keyLight.shadow.bias = -0.0005;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight('#eef2ff', 0.78);
+    this.fillLight = new THREE.DirectionalLight('#eef2ff', 0.52);
     this.fillLight.position.set(-2.0, 1.5, 1.4);
     this.scene.add(this.fillLight);
 
-    this.rimLight = new THREE.DirectionalLight('#ffd9c2', 2.2);
+    this.rimLight = new THREE.DirectionalLight('#ffd7be', 2.1);
     this.rimLight.position.set(-0.8, 2.3, -2.4);
     this.scene.add(this.rimLight);
 
@@ -212,14 +212,21 @@ class NilaAtelierApp {
 
     this.skinControl = upgradeCharacterMaterials(this.characterRoot);
     this.rig = new BoneRigController(this.characterRoot);
-    this.morphs = new MorphSystem(this.characterRoot, this.rig);
+    this.morphs = new MorphSystem(this.characterRoot, this.rig, this.skinControl.softBodyUniforms);
     this.hair = new HairDynamics(this.characterRoot, this.rig);
 
     this.rapier = new RapierPhysicsWorld();
     await this.rapier.init(this.rig);
     this.scene.add(this.rapier.debugGroup);
 
-    this.wardrobe = new WardrobeManager(this.scene, this.bodyMesh, this.rig, this.morphs, this.rapier);
+    this.wardrobe = new WardrobeManager(
+      this.scene,
+      this.bodyMesh,
+      this.rig,
+      this.morphs,
+      this.rapier,
+      this.skinControl.softBodyUniforms
+    );
     this.wardrobe.applyLook('editorial');
     this._renderGarmentCatalog();
     this._setupIKHandles();
@@ -350,28 +357,53 @@ class NilaAtelierApp {
       const touchTargets = [this.bodyMesh, ...this.wardrobe.getVisibleGarmentMeshes()].filter(Boolean);
       const bodyHits = this.raycaster.intersectObjects(touchTargets, false);
       if (bodyHits.length > 0) {
-        const p = bodyHits[0].point;
+        const hit = bodyHits[0];
+        const p = hit.point;
         const hScale = this.morphs.bodyParams.heightCm / 164.3;
         const yNorm = p.y / hScale;
+        const worldNormal = hit.face?.normal
+          ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
+          : this.camera.position.clone().sub(p).normalize();
+
         let zone = 'body';
         let note = 'Soft-tissue contact ripple';
         if (yNorm > 1.43) {
-          zone = 'hair';
-          this.hair.addTouchImpulse(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.1, 0.25));
-          note = 'Hair & facial contact · Wave inertia impulse';
+          zone = yNorm > 1.49 && Math.abs(p.x) < 0.085 && p.z > 0.02 ? 'face' : 'hair';
+          if (zone === 'hair') {
+            this.hair.addTouchImpulse(new THREE.Vector3((Math.random() - 0.5) * 0.45, 0.12, 0.28));
+            note = 'Hair & crown contact · Wave inertia impulse';
+          } else {
+            note = 'Cheek & facial soft-tissue · Localized press & rebound';
+          }
         } else if (yNorm > 1.12 && p.z > 0.02) {
           zone = 'chest';
           const sup = this.wardrobe.equippedIds.has('sports_bra') ? 'Sports Bra (86% lift stability)' : 'Unpadded / Natural drape bounce';
-          note = `Chest Touch · ${sup}`;
+          note = `Chest Soft-Tissue · ${sup}`;
         } else if (yNorm >= 0.72 && yNorm <= 0.96) {
           zone = 'glute';
           const sup = this.wardrobe.equippedIds.has('leggings') ? 'Compression Leggings lift' : 'Glute-to-thigh soft rebound';
-          note = `Hip / Glute Touch · ${sup}`;
+          note = `Hip / Glute Soft-Tissue · ${sup}`;
         } else if (yNorm < 0.72) {
           zone = 'thigh';
           note = 'Thigh Soft-Tissue · Elastic muscle rebound';
         }
-        this.morphs.setTouchImpulse(zone, 0.95);
+
+        this.morphs.startSkinTouch(p, worldNormal, zone);
+        const camDir = new THREE.Vector3();
+        this.camera.getWorldDirection(camDir);
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir.negate(), p);
+        this.activeGrab = {
+          kind: 'skin',
+          zone,
+          note,
+          startPoint: p.clone(),
+          plane,
+        };
+        try {
+          this.canvas.setPointerCapture(ev.pointerId);
+        } catch {
+          // Ignore in synthetic events
+        }
         showReadout(note);
       }
     });
@@ -388,6 +420,11 @@ class NilaAtelierApp {
         } else if (this.activeGrab.kind === 'ik') {
           this.rig.ikTargets[this.activeGrab.ikKey].copy(targetPt);
           this.activeGrab.mesh.position.copy(targetPt);
+        } else if (this.activeGrab.kind === 'skin') {
+          const dragDelta = targetPt.clone().sub(this.activeGrab.startPoint);
+          this.morphs.moveSkinTouch(dragDelta);
+          const dispMm = Math.round(dragDelta.length() * 1000);
+          showReadout(`${this.activeGrab.note} (${Math.min(42, dispMm)} mm pull)`);
         }
       }
     });
@@ -395,6 +432,8 @@ class NilaAtelierApp {
     const endGrab = () => {
       if (this.activeGrab?.kind === 'cloth') {
         this.activeGrab.sim.endGrab();
+      } else if (this.activeGrab?.kind === 'skin') {
+        this.morphs?.endSkinTouch();
       }
       this.activeGrab = null;
     };
@@ -621,6 +660,7 @@ class NilaAtelierApp {
           this.keyLight.intensity = p.key;
           this.keyLight.color.set(p.keyColor);
           this.keyLight.position.set(...p.keyPos);
+          this.skinControl?.uniforms?.keyLightDir?.value.set(...p.keyPos).normalize();
           this.fillLight.intensity = p.fill;
           this.rimLight.intensity = p.rim;
           this.rimLight.color.set(p.rimColor);
@@ -629,10 +669,10 @@ class NilaAtelierApp {
     });
 
     const skinSliderSpecs = [
-      { key: 'sssStrength', label: 'Subsurface Scattering (Blood Glow)', min: 0, max: 0.8, step: 0.02, val: 0.22, fmt: (v) => `${Math.round(v * 100)}%` },
-      { key: 'poreStrength', label: 'Micro-Pore Relief Depth', min: 0.2, max: 2.2, step: 0.05, val: 1.25, fmt: (v) => `${v.toFixed(2)}x` },
-      { key: 'peachFuzz', label: 'Vellus Peach Fuzz Sheen', min: 0, max: 1.0, step: 0.02, val: 0.44, fmt: (v) => `${Math.round(v * 100)}%` },
-      { key: 'sweatSheen', label: 'T-Zone Oil / Exertion Sheen', min: 0, max: 0.65, step: 0.02, val: 0.14, fmt: (v) => `${Math.round(v * 100)}%` },
+      { key: 'sssStrength', label: 'Subsurface Scattering (Blood Glow)', min: 0, max: 0.75, step: 0.02, val: 0.24, fmt: (v) => `${Math.round(v * 100)}%` },
+      { key: 'poreStrength', label: 'Micro-Pore Relief Depth', min: 0.1, max: 1.5, step: 0.05, val: 0.45, fmt: (v) => `${v.toFixed(2)}x` },
+      { key: 'peachFuzz', label: 'Vellus Peach Fuzz Sheen', min: 0, max: 0.8, step: 0.02, val: 0.24, fmt: (v) => `${Math.round(v * 100)}%` },
+      { key: 'sweatSheen', label: 'T-Zone Oil / Exertion Sheen', min: 0, max: 0.55, step: 0.02, val: 0.16, fmt: (v) => `${Math.round(v * 100)}%` },
     ];
     this._mountSliders('skin-sliders', skinSliderSpecs, (key, val) => {
       this.skinControl?.updateSkinParams({ [key]: Number(val) });
@@ -865,6 +905,9 @@ class NilaAtelierApp {
 }
 
 const app = new NilaAtelierApp();
+if (typeof window !== 'undefined') {
+  window.__nilaApp = app;
+}
 app.init().catch((err) => {
   console.error('Nila Atelier failed to initialize:', err);
   const sub = document.getElementById('loading-sub');

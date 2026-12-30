@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { createFabricMaterial } from '../materials/proceduralFabrics.js';
 import { ClothSimulationMesh } from '../physics/clothSolver.js';
+import { attachSoftBodyPositionNode } from '../physics/softBodyField.js';
 
 export const GARMENT_ITEMS = [
   // 1. Foundation & Undergarments
@@ -119,7 +120,7 @@ export const GARMENT_ITEMS = [
     name: 'Bias-Cut Silk Halter Tank',
     subtitle: 'Live XPBD cloth · Anisotropic satin drape',
     weave: 'silkSatin',
-    defaultColor: '#9b4837',
+    defaultColor: '#8d3e2f',
     defaultStretch: 25,
     defaultWeight: 32,
     type: 'cloth',
@@ -134,7 +135,7 @@ export const GARMENT_ITEMS = [
     name: 'Editorial Poplin Overshirt',
     subtitle: 'Live XPBD cloth · Open-front layered drape',
     weave: 'poplin',
-    defaultColor: '#d9d3c7',
+    defaultColor: '#6d6558',
     defaultStretch: 14,
     defaultWeight: 62,
     type: 'cloth',
@@ -207,7 +208,7 @@ function sampleBodyContour(posArr, yTarget, nTheta, expand = 0.01, maxX = 0.21) 
  * Extract body-conforming SkinnedMesh garment directly from Fitted body's geometry,
  * preserving exact 52-bone weights and 14 body/soft-tissue morph targets!
  */
-function buildSkinnedGarment(item, bodyMesh, regionFn, offsetMeters, boneExcludeSet = new Set()) {
+function buildSkinnedGarment(item, bodyMesh, regionFn, offsetMeters, boneExcludeSet = new Set(), softBodyUniforms = null) {
   const srcGeo = bodyMesh.geometry;
   const srcPos = srcGeo.getAttribute('position').array;
   const srcNorm = srcGeo.getAttribute('normal').array;
@@ -329,6 +330,9 @@ function buildSkinnedGarment(item, bodyMesh, regionFn, offsetMeters, boneExclude
     sheen: item.weave === 'silkSatin' ? 0.85 : 0.42,
     roughness: item.weave === 'elastane' ? 0.66 : 0.78,
   });
+  if (softBodyUniforms) {
+    attachSoftBodyPositionNode(material, softBodyUniforms);
+  }
 
   const mesh = new THREE.SkinnedMesh(geo, material);
   mesh.name = `garment_${item.id}`;
@@ -346,17 +350,18 @@ function buildSkinnedGarment(item, bodyMesh, regionFn, offsetMeters, boneExclude
 }
 
 function buildPleatedSkirtCloth(item, bodyPos) {
-  const nTheta = 54;
-  const nRows = 12;
+  const nTheta = 64;
+  const nRows = 15;
   const yTop = 0.995;
   const yBot = 0.685;
   const waistContour = sampleBodyContour(bodyPos, yTop, nTheta, 0.015, 0.165);
-  const hipContour = sampleBodyContour(bodyPos, 0.84, nTheta, 0.028, 0.22);
+  const hipContour = sampleBodyContour(bodyPos, 0.84, nTheta, 0.015, 0.21);
 
   const positions = [];
   const uvs = [];
   const indices = [];
   const anchors = [];
+  const animTargets = [];
   const seamPairs = [];
 
   for (let r = 0; r < nRows; r++) {
@@ -369,7 +374,7 @@ function buildPleatedSkirtCloth(item, bodyPos) {
       const theta = ((t / nTheta) * Math.PI * 2 + Math.PI) % (Math.PI * 2);
       const idxT = Math.min(nTheta - 1, Math.floor((theta / (Math.PI * 2)) * nTheta));
       const baseR = waistContour[idxT] * (1 - v) + hipContour[idxT] * v;
-      const flare = Math.pow(v, 1.05) * 0.062;
+      const flare = Math.pow(v, 1.35) * 0.046;
       const pleat = Math.sin(theta * 20) * 0.011 * Math.pow(v, 0.75);
       const rad = baseR + flare + pleat;
       const x = Math.sin(theta) * rad;
@@ -378,12 +383,18 @@ function buildPleatedSkirtCloth(item, bodyPos) {
       positions.push(x, y, z);
       uvs.push(t / nTheta, v);
 
-      if (r <= 1) {
+      if (r === 0) {
         anchors.push({
           vertexIndex: vi,
           boneName: 'mixamorigHips',
           localOffset: new THREE.Vector3(x, y, z),
-          pinned: r === 0,
+          pinned: true,
+        });
+      } else {
+        animTargets.push({
+          vertexIndex: vi,
+          boneName: 'mixamorigHips',
+          weight: 0.16 * Math.pow(1 - v, 1.35) + 0.018,
         });
       }
     }
@@ -418,18 +429,19 @@ function buildPleatedSkirtCloth(item, bodyPos) {
     geometry: geo,
     material,
     anchorInfos: anchors,
+    animTargets,
     seamPairs,
     stretchCompliance: 0.0000018,
     bendCompliance: 0.0025,
     damping: 0.945,
-    collisionMargin: 0.015,
+    collisionMargin: 0.014,
   });
 }
 
 function buildWideTrousersCloth(item, bodyPos) {
-  const nTheta = 36;
-  const nWaistRows = 6;
-  const nLegRows = 13;
+  const nTheta = 44;
+  const nWaistRows = 7;
+  const nLegRows = 20;
   const yTop = 1.005;
   const yCrotch = 0.790;
   const yLegStart = 0.835;
@@ -439,13 +451,14 @@ function buildWideTrousersCloth(item, bodyPos) {
   const uvs = [];
   const indices = [];
   const anchors = [];
+  const animTargets = [];
   const seamPairs = [];
   const extraConstraints = [];
 
   for (let r = 0; r < nWaistRows; r++) {
     const v = r / (nWaistRows - 1);
     const y = yTop + (yCrotch - yTop) * v;
-    const contour = sampleBodyContour(bodyPos, y, nTheta, 0.022 + v * 0.030, 0.225);
+    const contour = sampleBodyContour(bodyPos, y, nTheta, 0.013 + v * 0.018, 0.220);
     const rowStart = positions.length / 3;
     seamPairs.push([rowStart, rowStart + nTheta]);
     for (let t = 0; t <= nTheta; t++) {
@@ -458,6 +471,8 @@ function buildWideTrousersCloth(item, bodyPos) {
       uvs.push(t / nTheta, v * 0.35);
       if (r === 0) {
         anchors.push({ vertexIndex: vi, boneName: 'mixamorigHips', localOffset: new THREE.Vector3(x, y, z), pinned: true });
+      } else {
+        animTargets.push({ vertexIndex: vi, boneName: 'mixamorigHips', weight: 0.26 - v * 0.06 });
       }
     }
   }
@@ -472,16 +487,18 @@ function buildWideTrousersCloth(item, bodyPos) {
   }
 
   const waistAnchorRow = (nWaistRows - 2) * (nTheta + 1);
-  const legSeg = 24;
+  const legSeg = 28;
   for (const side of [1, -1]) {
+    const upLegBone = side > 0 ? 'mixamorigLeftUpLeg' : 'mixamorigRightUpLeg';
+    const lowLegBone = side > 0 ? 'mixamorigLeftLeg' : 'mixamorigRightLeg';
     const baseV = positions.length / 3;
     const cx = side * 0.106;
     for (let r = 0; r < nLegRows; r++) {
       const v = r / (nLegRows - 1);
       const y = yLegStart + (yHem - yLegStart) * v;
       const cz = 0.016 - 0.022 * v;
-      const rx = 0.132 + 0.024 * v;
-      const rz = 0.148 + 0.024 * v;
+      const rx = 0.138 + 0.024 * v;
+      const rz = 0.154 + 0.024 * v;
       const rowStart = positions.length / 3;
       seamPairs.push([rowStart, rowStart + legSeg]);
       for (let t = 0; t <= legSeg; t++) {
@@ -507,6 +524,19 @@ function buildWideTrousersCloth(item, bodyPos) {
             }
           }
           extraConstraints.push([vi, bestIdx, Math.max(0.008, Math.sqrt(bestD2))]);
+        }
+
+        // Articulated leg-bone AnimDrive so knee/thigh flexes naturally without skin punch-through
+        if (y > 0.72) {
+          const blend = Math.min(1, Math.max(0.25, (0.89 - y) / 0.17));
+          animTargets.push({ vertexIndex: vi, boneName: 'mixamorigHips', boneName2: upLegBone, blend, weight: 0.30 });
+        } else if (y >= 0.54) {
+          animTargets.push({ vertexIndex: vi, boneName: upLegBone, weight: 0.32 });
+        } else if (y >= 0.38) {
+          animTargets.push({ vertexIndex: vi, boneName: upLegBone, boneName2: lowLegBone, blend: (0.54 - y) / 0.16, weight: 0.30 });
+        } else {
+          const hemT = Math.max(0, (y - yHem) / (0.38 - yHem));
+          animTargets.push({ vertexIndex: vi, boneName: lowLegBone, weight: 0.11 + 0.16 * hemT });
         }
       }
     }
@@ -540,48 +570,62 @@ function buildWideTrousersCloth(item, bodyPos) {
     geometry: geo,
     material,
     anchorInfos: anchors,
+    animTargets,
     seamPairs,
     extraConstraints,
     stretchCompliance: 0.0000018,
     bendCompliance: 0.0032,
     damping: 0.945,
-    collisionMargin: 0.015,
+    collisionMargin: 0.014,
   });
 }
 
 function buildSilkHalterCloth(item, bodyPos) {
-  const nTheta = 36;
-  const nRows = 12;
-  const yTop = 1.345;
+  const nTheta = 44;
+  const nRows = 16;
+  const yTop = 1.332;
   const yBot = 1.020;
   const positions = [];
   const uvs = [];
   const indices = [];
   const anchors = [];
+  const animTargets = [];
   const seamPairs = [];
 
   for (let r = 0; r < nRows; r++) {
     const v = r / (nRows - 1);
     const y = yTop + (yBot - yTop) * v;
-    const contour = sampleBodyContour(bodyPos, y, nTheta, 0.022 + Math.sin(v * Math.PI) * 0.012, 0.175);
+    const contour = sampleBodyContour(bodyPos, y, nTheta, 0.017 + Math.sin(v * Math.PI) * 0.010, 0.165);
     const rowStart = positions.length / 3;
     seamPairs.push([rowStart, rowStart + nTheta]);
-    const bustBell = y > 1.10 && y < 1.33 ? Math.sin(((y - 1.10) / 0.23) * Math.PI) : 0;
+    const bustBell = y > 1.10 && y < 1.32 ? Math.sin(((y - 1.10) / 0.22) * Math.PI) : 0;
     for (let t = 0; t <= nTheta; t++) {
       const theta = ((t / nTheta) * Math.PI * 2 + Math.PI) % (Math.PI * 2);
       const idxT = Math.min(nTheta - 1, Math.floor((theta / (Math.PI * 2)) * nTheta));
       let rad = contour[idxT];
       const frontCos = Math.cos(theta);
       if (frontCos > 0.08 && bustBell > 0) {
-        rad += 0.032 * bustBell * Math.pow(frontCos, 0.65);
+        rad += 0.028 * bustBell * Math.pow(frontCos, 0.65);
       }
+      const neckTaper = 1.0 - 0.16 * Math.pow(1.0 - v, 2.2) * (0.55 + 0.45 * Math.abs(Math.sin(theta)));
+      rad *= neckTaper;
+      const armScoop = 0.056 * Math.pow(Math.abs(Math.sin(theta)), 1.35) * (1.0 - v * 0.85);
       const x = Math.sin(theta) * rad;
       const z = frontCos * rad;
       const vi = rowStart + t;
-      positions.push(x, y, z);
+      positions.push(x, y - armScoop, z);
       uvs.push(t / nTheta, v);
       if (r === 0) {
-        anchors.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', localOffset: new THREE.Vector3(x, y, z), pinned: true });
+        anchors.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', localOffset: new THREE.Vector3(x, y - armScoop, z), pinned: true });
+      } else {
+        const frontBias = frontCos > 0.10 ? 0.18 : 0.25;
+        if (y >= 1.18) {
+          animTargets.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', weight: frontBias });
+        } else if (y >= 1.09) {
+          animTargets.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', boneName2: 'mixamorigSpine1', blend: (1.18 - y) / 0.09, weight: frontBias * 0.90 });
+        } else {
+          animTargets.push({ vertexIndex: vi, boneName: 'mixamorigSpine1', boneName2: 'mixamorigHips', blend: Math.min(1, (1.09 - y) / 0.10), weight: 0.15 });
+        }
       }
     }
   }
@@ -604,9 +648,9 @@ function buildSilkHalterCloth(item, bodyPos) {
   const material = createFabricMaterial({
     weave: item.weave,
     color: item.defaultColor,
-    sheen: 0.92,
-    roughness: 0.28,
-    anisotropy: 0.72,
+    sheen: 0.48,
+    roughness: 0.86,
+    anisotropy: 0.55,
   });
 
   return new ClothSimulationMesh({
@@ -615,47 +659,61 @@ function buildSilkHalterCloth(item, bodyPos) {
     geometry: geo,
     material,
     anchorInfos: anchors,
+    animTargets,
     seamPairs,
     stretchCompliance: 0.0000022,
     bendCompliance: 0.0045,
     damping: 0.94,
-    collisionMargin: 0.014,
+    collisionMargin: 0.011,
   });
 }
 
 function buildOvershirtCloth(item, bodyPos) {
   // Open-front editorial boxy poplin overshirt layered cleanly above pleated skirt waistband
-  const nU = 28;
-  const nV = 12;
-  const yTop = 1.375;
+  const nU = 36;
+  const nV = 15;
+  const yTop = 1.392;
   const yBot = 0.975;
   const positions = [];
   const uvs = [];
   const indices = [];
   const anchors = [];
+  const animTargets = [];
 
   for (let r = 0; r < nV; r++) {
     const v = r / (nV - 1);
     const y = yTop + (yBot - yTop) * v;
-    const contour = sampleBodyContour(bodyPos, y, 40, 0.020 + v * 0.010, 0.172);
+    const contour = sampleBodyContour(bodyPos, y, 40, 0.017 + v * 0.008, 0.165);
     const bustBell = y > 1.12 && y < 1.33 ? Math.sin(((y - 1.12) / 0.21) * Math.PI) : 0;
     for (let c = 0; c < nU; c++) {
       const u = c / (nU - 1);
       const theta = 0.36 + u * (Math.PI * 2 - 0.72);
       const idxT = Math.min(39, Math.floor((theta / (Math.PI * 2)) * 40));
-      let rad = contour[idxT] + 0.006 * v;
+      let rad = contour[idxT] + 0.005 * v;
+      rad *= 1.0 - 0.04 * Math.pow(1.0 - v, 2.0);
       const frontCos = Math.cos(theta);
       if (frontCos > 0.12 && bustBell > 0) {
-        rad += 0.024 * bustBell * Math.pow(frontCos, 0.7);
+        rad += 0.022 * bustBell * Math.pow(frontCos, 0.7);
       }
-      const x = Math.min(0.172, Math.max(-0.172, Math.sin(theta) * rad));
+      const shoulderDrop = 0.024 * Math.pow(Math.abs(Math.sin(theta)), 1.35) * (1.0 - v * 0.88);
+      const x = Math.min(0.165, Math.max(-0.165, Math.sin(theta) * rad));
       const z = frontCos * rad;
       const vi = positions.length / 3;
-      positions.push(x, y, z);
+      positions.push(x, y - shoulderDrop, z);
       uvs.push(u, v);
 
-      if (r === 0 || (r === 1 && (c < 4 || c > nU - 5))) {
-        anchors.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', localOffset: new THREE.Vector3(x, y, z), pinned: true });
+      if (r === 0 || (r === 1 && (c < 5 || c > nU - 6))) {
+        anchors.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', localOffset: new THREE.Vector3(x, y - shoulderDrop, z), pinned: true });
+      } else if (v < 0.52) {
+        animTargets.push({ vertexIndex: vi, boneName: 'mixamorigSpine2', weight: 0.16 * (1 - v * 0.5) });
+      } else {
+        animTargets.push({
+          vertexIndex: vi,
+          boneName: 'mixamorigSpine2',
+          boneName2: 'mixamorigSpine1',
+          blend: (v - 0.52) / 0.48,
+          weight: 0.08 * (1.2 - v * 0.5),
+        });
       }
     }
   }
@@ -678,8 +736,8 @@ function buildOvershirtCloth(item, bodyPos) {
   const material = createFabricMaterial({
     weave: item.weave,
     color: item.defaultColor,
-    sheen: 0.42,
-    roughness: 0.76,
+    sheen: 0.34,
+    roughness: 0.80,
   });
 
   return new ClothSimulationMesh({
@@ -688,20 +746,22 @@ function buildOvershirtCloth(item, bodyPos) {
     geometry: geo,
     material,
     anchorInfos: anchors,
+    animTargets,
     stretchCompliance: 0.0000018,
     bendCompliance: 0.0022,
     damping: 0.94,
-    collisionMargin: 0.013,
+    collisionMargin: 0.012,
   });
 }
 
 export class WardrobeManager {
-  constructor(scene, bodyMesh, rig, morphSystem, rapierWorld) {
+  constructor(scene, bodyMesh, rig, morphSystem, rapierWorld, softBodyUniforms = null) {
     this.scene = scene;
     this.bodyMesh = bodyMesh;
     this.rig = rig;
     this.morphSystem = morphSystem;
     this.rapierWorld = rapierWorld;
+    this.softBodyUniforms = softBodyUniforms;
     this.garments = new Map();
     this.equippedIds = new Set();
     this.activeGarmentId = 'pleated_skirt';
@@ -751,7 +811,8 @@ export class WardrobeManager {
             return bandCup || strap;
           },
           0.0045,
-          allArmShoulder
+          allArmShoulder,
+          this.softBodyUniforms
         );
         entry = { item, kind: 'skinned', mesh: res.mesh, material: res.material, keptMorphKeys: res.keptMorphKeys };
       } else if (item.id === 'lace_bralette') {
@@ -765,7 +826,8 @@ export class WardrobeManager {
             return cup || strap;
           },
           0.0042,
-          allArmShoulder
+          allArmShoulder,
+          this.softBodyUniforms
         );
         entry = { item, kind: 'skinned', mesh: res.mesh, material: res.material, keptMorphKeys: res.keptMorphKeys };
       } else if (item.id === 'boyshort') {
@@ -773,7 +835,9 @@ export class WardrobeManager {
           item,
           this.bodyMesh,
           (x, y) => y >= 0.755 && y <= 0.965 && Math.abs(x) < 0.21,
-          0.0040
+          0.0040,
+          new Set(),
+          this.softBodyUniforms
         );
         entry = { item, kind: 'skinned', mesh: res.mesh, material: res.material, keptMorphKeys: res.keptMorphKeys };
       } else if (item.id === 'leggings') {
@@ -782,7 +846,8 @@ export class WardrobeManager {
           this.bodyMesh,
           (x, y) => y >= 0.13 && y <= 1.035 && Math.abs(x) < 0.225,
           0.0068,
-          armBones
+          armBones,
+          this.softBodyUniforms
         );
         entry = { item, kind: 'skinned', mesh: res.mesh, material: res.material, keptMorphKeys: res.keptMorphKeys };
       } else if (item.id === 'shorts') {
@@ -791,7 +856,8 @@ export class WardrobeManager {
           this.bodyMesh,
           (x, y) => y >= 0.742 && y <= 0.995 && Math.abs(x) < 0.22,
           0.0068,
-          armBones
+          armBones,
+          this.softBodyUniforms
         );
         entry = { item, kind: 'skinned', mesh: res.mesh, material: res.material, keptMorphKeys: res.keptMorphKeys };
       } else if (item.id === 'crop_tee') {
@@ -799,7 +865,9 @@ export class WardrobeManager {
           item,
           this.bodyMesh,
           (x, y) => y >= 1.06 && y <= 1.39 && Math.abs(x) < 0.245,
-          0.0092
+          0.0092,
+          new Set(),
+          this.softBodyUniforms
         );
         entry = { item, kind: 'skinned', mesh: res.mesh, material: res.material, keptMorphKeys: res.keptMorphKeys };
       } else if (item.id === 'pleated_skirt') {

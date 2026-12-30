@@ -8,18 +8,20 @@ import {
   normalWorld,
   positionViewDirection,
   pow,
+  smoothstep,
   uniform,
-  vec3,
 } from 'three/tsl';
+import { attachSoftBodyPositionNode, createSoftBodyUniforms } from '../physics/softBodyField.js';
 
 export function upgradeCharacterMaterials(root, options = {}) {
   const uniforms = {
-    sssStrength: uniform(options.sssStrength ?? 0.16),
-    poreStrength: uniform(options.poreStrength ?? 1.25),
-    peachFuzz: uniform(options.peachFuzz ?? 0.36),
-    sweatSheen: uniform(options.sweatSheen ?? 0.12),
+    sssStrength: uniform(options.sssStrength ?? 0.24),
+    poreStrength: uniform(options.poreStrength ?? 0.45),
+    peachFuzz: uniform(options.peachFuzz ?? 0.24),
+    sweatSheen: uniform(options.sweatSheen ?? 0.16),
     keyLightDir: uniform(new THREE.Vector3(0.45, 0.72, 0.55).normalize()),
   };
+  const softBodyUniforms = options.softBodyUniforms || createSoftBodyUniforms();
 
   let skinMat = null;
   const eyeMats = [];
@@ -42,26 +44,33 @@ export function upgradeCharacterMaterials(root, options = {}) {
         normalMap: oldMat.normalMap || null,
         normalScale: new THREE.Vector2(uniforms.poreStrength.value, uniforms.poreStrength.value),
         roughnessMap: oldMat.metallicRoughnessMap || oldMat.roughnessMap || null,
-        roughness: 0.94,
+        roughness: 1.0,
         metalness: 0.0,
+        specularIntensity: 0.72,
         sheen: uniforms.peachFuzz.value,
-        sheenRoughness: 0.78,
-        sheenColor: new THREE.Color('#fff0dd'),
+        sheenRoughness: 0.68,
+        sheenColor: new THREE.Color('#ffeedd'),
         clearcoat: uniforms.sweatSheen.value,
-        clearcoatRoughness: 0.28,
-        envMapIntensity: 0.55,
-        ior: 1.4,
+        clearcoatRoughness: 0.36,
+        envMapIntensity: 0.58,
+        ior: 1.42,
       });
 
+      // Terminator-only subsurface blood scattering + gentle Fresnel rim glow
+      // (keeps deep shadows under jaw, eyelids, nostrils, collarbones naturally modeled!)
       const N = normalize(normalWorld);
       const L = normalize(uniforms.keyLightDir);
       const V = normalize(positionViewDirection);
-      const wrapLight = max(float(0.0), dot(N, L).mul(0.55).add(0.45));
-      const backScatter = max(float(0.0), dot(N.negate(), L).mul(0.5).add(0.5));
-      const fresnel = pow(max(float(0.0), float(1.0).sub(max(float(0.0), dot(N, V)))), 3.0);
-      const sssTint = color('#d9522e');
-      const sssMix = wrapLight.mul(0.36).add(backScatter.mul(0.34)).add(fresnel.mul(0.55));
+      const ndl = dot(N, L);
+      const terminator = smoothstep(float(-0.36), float(0.22), ndl).mul(
+        float(1.0).sub(smoothstep(float(0.08), float(0.70), ndl))
+      );
+      const grazing = pow(max(float(0.0), float(1.0).sub(max(float(0.0), dot(N, V)))), 3.4);
+      const sssTint = color('#c94a2b');
+      const sssMix = terminator.mul(0.32).add(grazing.mul(0.28));
       mat.emissiveNode = sssTint.mul(sssMix).mul(uniforms.sssStrength);
+
+      attachSoftBodyPositionNode(mat, softBodyUniforms);
 
       obj.material = mat;
       skinMat = mat;
@@ -70,13 +79,13 @@ export function upgradeCharacterMaterials(root, options = {}) {
         name: oldMat.name,
         map: oldMat.map || null,
         normalMap: oldMat.normalMap || null,
-        roughness: 0.12,
+        roughness: 0.09,
         metalness: 0.0,
-        clearcoat: 0.90,
+        clearcoat: 0.94,
         clearcoatRoughness: 0.03,
-        envMapIntensity: 0.48,
+        envMapIntensity: 0.52,
         ior: 1.376,
-        specularIntensity: 0.9,
+        specularIntensity: 0.95,
       });
       obj.material = mat;
       eyeMats.push(mat);
@@ -86,18 +95,17 @@ export function upgradeCharacterMaterials(root, options = {}) {
         color: new THREE.Color('#ffffff'),
         map: oldMat.map || null,
         normalMap: oldMat.normalMap || null,
-        normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: 0.56,
+        normalScale: new THREE.Vector2(0.32, 0.32),
+        roughness: 0.72,
         metalness: 0.0,
-        specularIntensity: 0.24,
-        sheen: 0.22,
-        sheenRoughness: 0.52,
-        sheenColor: new THREE.Color('#2a1a14'),
-        clearcoat: 0.06,
-        clearcoatRoughness: 0.42,
-        envMapIntensity: 0.09,
+        specularIntensity: 0.12,
+        sheen: 0.08,
+        sheenRoughness: 0.62,
+        sheenColor: new THREE.Color('#221611'),
+        clearcoat: 0.0,
+        envMapIntensity: 0.08,
         transparent: true,
-        alphaTest: 0.22,
+        alphaTest: 0.18,
         depthWrite: true,
         side: THREE.DoubleSide,
       });
@@ -106,17 +114,19 @@ export function upgradeCharacterMaterials(root, options = {}) {
     } else if (mName.includes('fitted cards')) {
       const mat = new THREE.MeshPhysicalNodeMaterial({
         name: oldMat.name,
-        color: new THREE.Color('#141216'),
+        color: new THREE.Color('#0e0c0f'),
         map: oldMat.map || null,
-        roughness: 0.66,
+        roughness: 0.70,
         metalness: 0.0,
-        sheen: 0.14,
-        sheenRoughness: 0.55,
-        sheenColor: new THREE.Color('#261a15'),
-        envMapIntensity: 0.18,
+        specularIntensity: 0.14,
+        sheen: 0.08,
+        sheenRoughness: 0.62,
+        sheenColor: new THREE.Color('#221611'),
+        envMapIntensity: 0.08,
         vertexColors: Boolean(obj.geometry.getAttribute('color')),
         transparent: true,
-        alphaTest: 0.24,
+        alphaTest: 0.14,
+        depthWrite: true,
         side: THREE.DoubleSide,
       });
       obj.material = mat;
@@ -124,11 +134,13 @@ export function upgradeCharacterMaterials(root, options = {}) {
     } else if (mName.includes('eyebrows') || mName.includes('lashes')) {
       const mat = new THREE.MeshPhysicalNodeMaterial({
         name: oldMat.name,
-        color: oldMat.color ? oldMat.color.clone() : new THREE.Color('#0c0a0a'),
-        roughness: mName.includes('lashes') ? 0.36 : 0.68,
+        color: new THREE.Color('#161211'),
+        roughness: mName.includes('lashes') ? 0.34 : 0.62,
         metalness: 0.0,
+        vertexColors: Boolean(obj.geometry.getAttribute('color')),
         transparent: true,
-        opacity: oldMat.opacity ?? 0.92,
+        alphaTest: mName.includes('lashes') ? 0.02 : 0.06,
+        opacity: oldMat.opacity ?? 0.94,
         side: THREE.DoubleSide,
       });
       obj.material = mat;
@@ -166,6 +178,7 @@ export function upgradeCharacterMaterials(root, options = {}) {
 
   return {
     uniforms,
+    softBodyUniforms,
     skinMat,
     eyeMats,
     longHairMat,

@@ -230,109 +230,108 @@ def compute_sculpt_deltas(pos):
     torso_mask = 1.0 - smoothstep(torso_x_limit - 0.025, torso_x_limit + 0.015, absx)
     leg_mask = (1.0 - smoothstep(0.19, 0.24, absx)) * (1.0 - smoothstep(0.84, 0.94, y))
 
-    # 1. Waist pinch: y ~ 1.055m -> narrow lateral X, slight transverse core tighten & lumbar arch
-    w_band = gauss_band(y, 1.055, 0.052) * torso_mask
+    # 1. Waist pinch: y ~ 1.055m -> narrow lateral X, smooth natural transition
+    w_band = gauss_band(y, 1.055, 0.062) * torso_mask
     d_waist = np.zeros_like(pos)
-    d_waist[:, 0] = -x * 0.145 * w_band
+    d_waist[:, 0] = -x * 0.132 * w_band
     front_core = smoothstep(-0.02, 0.08, z)
     back_lumbar = smoothstep(0.02, -0.06, z)
-    d_waist[:, 2] = (-0.008 * front_core + 0.006 * back_lumbar) * w_band
+    d_waist[:, 2] = (-0.007 * front_core + 0.005 * back_lumbar) * w_band
 
-    # 2. Hip width (Hips dhaan widest): y ~ 0.840m -> widen iliac/trochanter X cleanly so hips are widest!
-    h_band = gauss_band(y, 0.840, 0.068) * torso_mask * (1.0 - smoothstep(0.93, 0.99, y))
+    # 2. Hip width (Hips widest): y ~ 0.840m -> wide iliac/trochanter curve
+    h_band = gauss_band(y, 0.840, 0.080) * torso_mask * (1.0 - smoothstep(0.94, 1.01, y))
     lat_factor = smoothstep(0.035, 0.145, absx)
     d_hips = np.zeros_like(pos)
-    d_hips[:, 0] = signx * 0.032 * h_band * lat_factor
+    d_hips[:, 0] = signx * 0.029 * h_band * lat_factor
 
     # 3. Thighs thick & touching: y in [0.46, 0.78]
-    #    Medial inner thigh fills inward to touch; outer thigh tapers smoothly inside hip width!
-    t_band = gauss_band(y, 0.645, 0.095) * (1.0 - smoothstep(0.75, 0.82, y)) * smoothstep(0.42, 0.52, y) * leg_mask
-    medial = (1.0 - smoothstep(0.004, 0.082, absx)) * smoothstep(0.002, 0.010, absx)
-    desired_inward = 0.0125 * t_band * medial
+    t_band = gauss_band(y, 0.645, 0.105) * (1.0 - smoothstep(0.75, 0.83, y)) * smoothstep(0.41, 0.51, y) * leg_mask
+    medial = (1.0 - smoothstep(0.004, 0.084, absx)) * smoothstep(0.002, 0.010, absx)
+    desired_inward = 0.012 * t_band * medial
     max_safe_inward = np.maximum(0.0, absx - 0.0014)
     inward_push = np.minimum(desired_inward, max_safe_inward)
 
-    outer_thigh = smoothstep(0.08, 0.17, absx) * (1.0 - smoothstep(0.71, 0.79, y))
+    outer_thigh = smoothstep(0.08, 0.17, absx) * (1.0 - smoothstep(0.71, 0.80, y))
     front_quad = smoothstep(0.01, 0.10, z) * smoothstep(0.02, 0.09, absx)
     d_thighs = np.zeros_like(pos)
     d_thighs[:, 0] = -signx * inward_push + signx * 0.006 * t_band * outer_thigh
-    d_thighs[:, 2] = 0.010 * t_band * front_quad
+    d_thighs[:, 2] = 0.009 * t_band * front_quad
 
     # 4. Side glute curve flowing smoothly into back of thigh
     back_mask = smoothstep(-0.01, -0.09, z) * torso_mask
-    glute_peak = gauss_band(y, 0.835, 0.056) * back_mask
-    ham_bridge = gauss_band(y, 0.725, 0.082) * smoothstep(-0.015, -0.085, z) * leg_mask
-    lower_ham = gauss_band(y, 0.585, 0.072) * smoothstep(-0.01, -0.06, z) * leg_mask
+    glute_peak = gauss_band(y, 0.835, 0.068) * back_mask
+    ham_bridge = gauss_band(y, 0.725, 0.088) * smoothstep(-0.015, -0.085, z) * leg_mask
+    lower_ham = gauss_band(y, 0.585, 0.078) * smoothstep(-0.01, -0.06, z) * leg_mask
     glute_lat = 1.0 - smoothstep(0.11, 0.19, absx)
     d_glutes = np.zeros_like(pos)
-    d_glutes[:, 2] = (-0.018 * glute_peak - 0.025 * ham_bridge - 0.012 * lower_ham) * glute_lat
-    d_glutes[:, 1] = 0.008 * glute_peak * glute_lat
+    d_glutes[:, 2] = (-0.017 * glute_peak - 0.022 * ham_bridge - 0.011 * lower_ham) * glute_lat
+    d_glutes[:, 1] = 0.007 * glute_peak * glute_lat
 
     # 5. Bust volume (natural teardrop)
-    bust_x = gauss_band(absx, 0.072, 0.046)
-    bust_y = gauss_band(y, 1.195, 0.048)
-    bust_z = smoothstep(0.08, 0.15, z)
+    bust_x = gauss_band(absx, 0.072, 0.048)
+    bust_y = gauss_band(y, 1.195, 0.052)
+    bust_z = smoothstep(0.075, 0.145, z)
     bust_mask = bust_x * bust_y * bust_z * torso_mask
     d_bust = np.zeros_like(pos)
-    d_bust[:, 2] = 0.016 * bust_mask
+    d_bust[:, 2] = 0.014 * bust_mask
     d_bust[:, 1] = -0.004 * bust_mask * smoothstep(1.22, 1.15, y)
 
     # 6. Shoulder breadth
-    sh_band = gauss_band(y, 1.35, 0.055) * smoothstep(0.11, 0.19, absx) * (1.0 - smoothstep(0.22, 0.30, absx))
+    sh_band = gauss_band(y, 1.35, 0.058) * smoothstep(0.11, 0.19, absx) * (1.0 - smoothstep(0.22, 0.30, absx))
     d_shoulders = np.zeros_like(pos)
     d_shoulders[:, 0] = signx * 0.014 * sh_band
 
-    # 7. Muscle tone (linea alba subtle flat stomach + toned quad sweep)
+    # 7. Muscle tone
     ab_mid = gauss_band(absx, 0.0, 0.014) * gauss_band(y, 1.03, 0.08) * smoothstep(0.06, 0.12, z)
     ab_side = gauss_band(absx, 0.048, 0.016) * gauss_band(y, 1.03, 0.08) * smoothstep(0.06, 0.12, z)
     d_tone = np.zeros_like(pos)
     d_tone[:, 2] = -0.0045 * ab_mid + 0.0035 * ab_side
 
-    # 8. Sports bra lift & compression
-    underband = gauss_band(y, 1.116, 0.011) * torso_mask * smoothstep(0.02, 0.11, z)
+    # 8. Sports bra lift & compression (strong unmistakable lift + underband compression)
+    underband = gauss_band(y, 1.116, 0.012) * torso_mask * smoothstep(0.01, 0.11, z)
     d_sports_bra = np.zeros_like(pos)
-    d_sports_bra[:, 1] = 0.017 * bust_mask
-    d_sports_bra[:, 2] = -0.014 * bust_mask - 0.0045 * underband
-    d_sports_bra[:, 0] = -signx * 0.006 * bust_mask
+    d_sports_bra[:, 1] = 0.022 * bust_mask
+    d_sports_bra[:, 2] = -0.017 * bust_mask - 0.0065 * underband
+    d_sports_bra[:, 0] = -signx * 0.008 * bust_mask
 
-    # 9. Normal bra / bralette natural gravity drape
-    lower_pole = bust_mask * smoothstep(1.23, 1.15, y)
+    # 9. Normal bra / bralette natural gravity drape (unpadded teardrop settle + bounce headroom)
+    lower_pole = bust_mask * smoothstep(1.23, 1.145, y)
     upper_pole = bust_mask * smoothstep(1.18, 1.26, y)
     d_normal_bra = np.zeros_like(pos)
-    d_normal_bra[:, 1] = -0.0075 * bust_mask
-    d_normal_bra[:, 2] = 0.006 * lower_pole - 0.004 * upper_pole
+    d_normal_bra[:, 1] = -0.012 * bust_mask
+    d_normal_bra[:, 2] = 0.011 * lower_pole - 0.005 * upper_pole
 
-    # 10. Compression leggings: lifts glutes, smooths under-glute fold
+    # 10. Compression leggings: lifts glutes, streamlines hips/outer thighs
     d_leggings = np.zeros_like(pos)
-    d_leggings[:, 1] = 0.014 * glute_peak * glute_lat
-    d_leggings[:, 2] = 0.007 * glute_peak * glute_lat - 0.006 * ham_bridge * glute_lat
-    d_leggings[:, 0] = -signx * 0.005 * (t_band * outer_thigh + h_band * lat_factor)
+    d_leggings[:, 1] = 0.019 * glute_peak * glute_lat
+    d_leggings[:, 2] = 0.010 * glute_peak * glute_lat - 0.009 * ham_bridge * glute_lat
+    d_leggings[:, 0] = -signx * 0.007 * (t_band * outer_thigh + h_band * lat_factor)
 
-    # 11. Fitted shorts under-glute fold
-    hem_indent = gauss_band(y, 0.765, 0.011) * leg_mask * smoothstep(0.02, 0.12, absx)
-    hem_bulge = gauss_band(y, 0.735, 0.014) * leg_mask * smoothstep(-0.02, -0.10, z)
+    # 11. Fitted shorts under-glute fold & tissue bulge
+    hem_indent = gauss_band(y, 0.766, 0.011) * leg_mask * smoothstep(0.02, 0.12, absx)
+    hem_bulge = gauss_band(y, 0.734, 0.016) * leg_mask * smoothstep(-0.02, -0.10, z)
     d_shorts_fold = np.zeros_like(pos)
-    d_shorts_fold[:, 2] = 0.0045 * hem_indent - 0.0075 * hem_bulge
-    d_shorts_fold[:, 0] = -signx * 0.004 * hem_indent + signx * 0.003 * hem_bulge
-    d_shorts_fold[:, 1] = -0.004 * hem_bulge
+    d_shorts_fold[:, 2] = 0.0065 * hem_indent - 0.012 * hem_bulge
+    d_shorts_fold[:, 0] = -signx * 0.0055 * hem_indent + signx * 0.004 * hem_bulge
+    d_shorts_fold[:, 1] = -0.007 * hem_bulge
 
-    # 12. Waistband skin indentation
+    # 12. Waistband skin indentation & subtle displaced rim
     wb_indent = gauss_band(y, 0.975, 0.012) * torso_mask
-    wb_puff = (gauss_band(y, 1.002, 0.011) + gauss_band(y, 0.948, 0.011)) * torso_mask
+    wb_puff = (gauss_band(y, 1.003, 0.012) + gauss_band(y, 0.946, 0.012)) * torso_mask
     d_waistband = np.zeros_like(pos)
     rad = np.sqrt(x * x + z * z) + 1e-6
-    d_waistband[:, 0] = (-0.0045 * wb_indent + 0.0018 * wb_puff) * (x / rad)
-    d_waistband[:, 2] = (-0.0045 * wb_indent + 0.0018 * wb_puff) * (z / rad)
+    d_waistband[:, 0] = (-0.0075 * wb_indent + 0.0028 * wb_puff) * (x / rad)
+    d_waistband[:, 2] = (-0.0075 * wb_indent + 0.0028 * wb_puff) * (z / rad)
 
     # 13. Breathing chest expansion
     chest_breathe = gauss_band(y, 1.24, 0.09) * torso_mask * smoothstep(-0.02, 0.12, z)
     d_breathe = np.zeros_like(pos)
-    d_breathe[:, 2] = 0.0075 * chest_breathe
-    d_breathe[:, 1] = 0.0045 * chest_breathe
+    d_breathe[:, 2] = 0.0085 * chest_breathe
+    d_breathe[:, 1] = 0.005 * chest_breathe
 
     # 14. Exertion flex
     d_exert = np.zeros_like(pos)
-    d_exert[:, 2] = 0.006 * t_band * front_quad - 0.005 * w_band * front_core
+    d_exert[:, 2] = 0.007 * t_band * front_quad - 0.005 * w_band * front_core
     d_exert[:, 0] = signx * 0.004 * t_band * outer_thigh
 
     # Organic micro-asymmetry (< 0.8 mm)
@@ -342,12 +341,12 @@ def compute_sculpt_deltas(pos):
     asym[:, 2] = 0.0005 * face_asym
 
     base_delta = (
-        0.85 * d_waist
+        0.82 * d_waist
         + 0.85 * d_hips
-        + 0.90 * d_thighs
-        + 0.95 * d_glutes
-        + 0.45 * d_bust
-        + 0.55 * d_tone
+        + 0.88 * d_thighs
+        + 0.90 * d_glutes
+        + 0.42 * d_bust
+        + 0.50 * d_tone
         + asym
     )
 
@@ -468,23 +467,60 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     absx = np.abs(px)
 
     luma = (0.299 * bc[:, :, 0] + 0.587 * bc[:, :, 1] + 0.114 * bc[:, :, 2]) / 255.0
-    skin_zone = mask & (luma > 0.30)
 
-    torso_clean_zone = mask & (py > 0.78) & (py < 1.35) & (absx < 0.22) & (absx > 0.025)
-    nm_smooth = np.stack([gaussian_filter(nm[:, :, c], sigma=4.0) for c in range(3)], axis=-1)
-    blend_nm = torso_clean_zone.astype(np.float32) * 0.65
+    # Clean baked undergarment/tan-line seams on torso, underbust, waist, clavicle, and arms
+    # while masking strictly to valid skin UVs so island borders never bleed dark pixels.
+    mask_f = mask.astype(np.float32)
+    den = np.maximum(gaussian_filter(mask_f, sigma=18.0), 1e-4)
+    bc_smooth = np.stack([gaussian_filter(bc[:, :, c] * mask_f, sigma=18.0) / den for c in range(3)], axis=-1)
+
+    den_nm = np.maximum(gaussian_filter(mask_f, sigma=5.0), 1e-4)
+    nm_smooth = np.stack([gaussian_filter(nm[:, :, c] * mask_f, sigma=5.0) / den_nm for c in range(3)], axis=-1)
+
+    torso_clean_zone = mask & (py > 0.72) & (py < 1.47) & (absx < 0.24)
+    upper_strap_zone = mask & (py >= 1.24) & (py <= 1.47) & (absx >= 0.030) & (absx <= 0.165)
+    midriff_band = mask & (((py >= 0.94) & (py <= 1.03)) | ((py >= 1.09) & (py <= 1.16))) & (absx < 0.20)
+    limb_clean_zone = mask & ((py < 0.92) | (absx > 0.21))
+    seam_clean = torso_clean_zone | limb_clean_zone
+
+    # Preserve navel recess and bust contour
+    preserve_navel = np.exp(-0.5 * (absx / 0.018) ** 2) * np.exp(-0.5 * ((py - 1.035) / 0.022) ** 2)
+    preserve_bust = np.exp(-0.5 * ((absx - 0.085) / 0.042) ** 2) * np.exp(-0.5 * ((py - 1.195) / 0.042) ** 2) * smoothstep(0.08, 0.13, pz)
+    preserve_zone = np.clip(preserve_navel + preserve_bust, 0.0, 1.0)
+
+    nm_dx = np.abs(nm[:, :, 0] - 128.0) + np.abs(nm[:, :, 1] - 128.0)
+    strap_ridge = seam_clean & (nm_dx > 9.0)
+    bc_diff = np.abs(bc[:, :, :3] - bc_smooth).mean(axis=-1)
+    tan_band = (upper_strap_zone | midriff_band | limb_clean_zone) & (bc_diff > 3.2)
+
+    strap_mask = gaussian_filter((strap_ridge | tan_band).astype(np.float32), sigma=4.5)
+    strap_mask = np.clip(np.maximum(strap_mask * 1.9, (upper_strap_zone | midriff_band).astype(np.float32) * 0.85), 0.0, 1.0) * seam_clean.astype(np.float32) * (1.0 - preserve_zone * 0.85)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - strap_mask[..., None]) + bc_smooth * strap_mask[..., None]
+
+    blend_nm = np.clip(seam_clean.astype(np.float32) * 0.55 + strap_mask * 0.45, 0.0, 1.0) * (1.0 - preserve_zone * 0.7)
     nm[:, :, :3] = nm[:, :, :3] * (1.0 - blend_nm[..., None]) + nm_smooth * blend_nm[..., None]
 
-    # Fair Indian Golden-Porcelain Complexion shift
-    warm_gain = np.array([1.14, 1.15, 1.12], dtype=np.float32)
+    # Natural dark hair-root scalp under Baked_hair_cards so partings and temples never expose pale skin
+    scalp_crown = smoothstep(1.602, 1.616, py) * (1.0 - smoothstep(0.066, 0.082, pz))
+    scalp_back = smoothstep(1.485, 1.515, py) * (1.0 - smoothstep(-0.010, 0.024, pz))
+    scalp_temple = smoothstep(1.535, 1.565, py) * smoothstep(0.055, 0.072, absx) * (1.0 - smoothstep(0.020, 0.048, pz))
+    scalp_mask = np.clip(np.maximum(scalp_crown, np.maximum(scalp_back, scalp_temple)), 0.0, 1.0) * mask.astype(np.float32)
+
+    skin_zone = mask & (luma > 0.30) & (scalp_mask < 0.45)
+
+    # Fair Indian Golden-Porcelain Complexion shift (preserve natural tonal modeling!)
+    warm_gain = np.array([1.06, 1.07, 1.04], dtype=np.float32)
     bc_lit = np.clip(bc[:, :, :3] * warm_gain[None, None, :], 0, 255)
-    s_blend = np.clip((luma - 0.30) / 0.25, 0.0, 1.0) * mask.astype(np.float32)
+    s_blend = np.clip((luma - 0.30) / 0.25, 0.0, 1.0) * mask.astype(np.float32) * (1.0 - scalp_mask)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - s_blend[..., None]) + bc_lit * s_blend[..., None]
 
-    # Vascular hemoglobin blush
+    scalp_root = np.array([22.0, 17.0, 16.0], dtype=np.float32)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - scalp_mask[..., None] * 0.90) + scalp_root[None, None, :] * (scalp_mask[..., None] * 0.90)
+
+    # Subtle vascular hemoglobin flush (natural life warmth, never chalky/over-red)
     cheek_blush = (
-        np.exp(-0.5 * ((absx - 0.042) / 0.015) ** 2)
-        * np.exp(-0.5 * ((py - 1.515) / 0.016) ** 2)
+        np.exp(-0.5 * ((absx - 0.042) / 0.016) ** 2)
+        * np.exp(-0.5 * ((py - 1.515) / 0.017) ** 2)
         * smoothstep(0.055, 0.088, pz)
     )
     nose_blush = (
@@ -501,23 +537,23 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     knuckle_blush = (
         smoothstep(0.42, 0.56, absx)
         * (1.0 - smoothstep(0.95, 1.02, py))
-    ) * 0.45
+    ) * 0.40
     knee_blush = (
         np.exp(-0.5 * ((py - 0.47) / 0.032) ** 2)
         * (1.0 - smoothstep(0.10, 0.18, absx))
         * smoothstep(0.02, 0.06, pz)
-    ) * 0.45
+    ) * 0.40
     clavicle_blush = (
         np.exp(-0.5 * ((py - 1.335) / 0.025) ** 2)
         * np.exp(-0.5 * ((absx - 0.065) / 0.045) ** 2)
         * smoothstep(0.03, 0.07, pz)
-    ) * 0.40
+    ) * 0.35
 
     total_blush = np.clip(
-        (cheek_blush * 0.24 + nose_blush * 0.20 + ear_blush * 0.22 + knuckle_blush * 0.14 + knee_blush * 0.14 + clavicle_blush * 0.12),
-        0.0, 0.35
+        (cheek_blush * 0.18 + nose_blush * 0.14 + ear_blush * 0.18 + knuckle_blush * 0.12 + knee_blush * 0.12 + clavicle_blush * 0.10),
+        0.0, 0.24
     ) * skin_zone.astype(np.float32)
-    blush_target = np.array([216.0, 128.0, 114.0], dtype=np.float32)
+    blush_target = np.array([204.0, 122.0, 108.0], dtype=np.float32)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - total_blush[..., None]) + blush_target[None, None, :] * total_blush[..., None]
 
     # Naturally rosy soft lips
@@ -528,30 +564,27 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
         * mask.astype(np.float32)
         * smoothstep(0.14, 0.30, luma)
     )
-    lip_tint = np.array([186.0, 96.0, 92.0], dtype=np.float32)
-    bc[:, :, :3] = bc[:, :, :3] * (1.0 - 0.48 * lip_mask[..., None]) + lip_tint[None, None, :] * (0.48 * lip_mask[..., None])
+    lip_tint = np.array([178.0, 92.0, 88.0], dtype=np.float32)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - 0.42 * lip_mask[..., None]) + lip_tint[None, None, :] * (0.42 * lip_mask[..., None])
 
     # Subtle organic beauty marks / moles
     moles = [
-        (-0.038, 1.512, 0.082, 0.0018, 0.55),
-        (0.052, 1.330, 0.068, 0.0022, 0.48),
-        (-0.295, 1.145, 0.015, 0.0024, 0.45),
+        (-0.038, 1.512, 0.082, 0.0016, 0.48),
+        (0.052, 1.330, 0.068, 0.0020, 0.42),
+        (-0.295, 1.145, 0.015, 0.0022, 0.40),
     ]
     for mx, my, mz, mr_rad, strength in moles:
         d2 = (px - mx) ** 2 + (py - my) ** 2 + (pz - mz) ** 2
         m_w = np.exp(-0.5 * d2 / (mr_rad ** 2)) * skin_zone.astype(np.float32) * strength
-        bc[:, :, :3] *= (1.0 - m_w[..., None] * 0.65)
+        bc[:, :, :3] *= (1.0 - m_w[..., None] * 0.60)
 
-    # Multi-scale dermal pores & micro-relief in Normal map
+    # Fine microscopic dermal pores (high frequency, smooth velvety finish — never coarse craters)
     rng = np.random.default_rng(42)
-    tile_sz = 512
+    tile_sz = 1024
     n1 = rng.normal(0.0, 1.0, (tile_sz, tile_sz)).astype(np.float32)
-    n2 = rng.normal(0.0, 1.0, (tile_sz, tile_sz)).astype(np.float32)
-    fine_pores = gaussian_filter(n1, sigma=0.85, mode="wrap") - gaussian_filter(n1, sigma=2.2, mode="wrap")
-    pits = np.clip(fine_pores, -2.5, 0.25)
-    grain = gaussian_filter(n2, sigma=1.6, mode="wrap") - gaussian_filter(n2, sigma=4.5, mode="wrap")
-    pore_tile = pits * 0.75 + grain * 0.25
-    pore_tile = pore_tile / (pore_tile.std() + 1e-6)
+    fine_pores = gaussian_filter(n1, sigma=0.55, mode="wrap") - gaussian_filter(n1, sigma=1.15, mode="wrap")
+    pits = np.clip(fine_pores, -1.8, 0.25)
+    pore_tile = pits / (pits.std() + 1e-6)
 
     pore_h = np.tile(pore_tile, (H // tile_sz, W // tile_sz))
     cheek_zone = (
@@ -566,24 +599,25 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     )
     t_zone = np.clip(t_zone, 0.0, 1.0)
 
-    face_mask = smoothstep(1.44, 1.48, py) * mask.astype(np.float32)
-    pore_amp = (0.55 + 0.85 * face_mask + 0.55 * t_zone + 0.45 * cheek_zone) * skin_zone.astype(np.float32)
-    lip_grooves = np.sin(px * 950.0) * 0.55 * lip_mask
+    face_mask = smoothstep(1.44, 1.48, py) * mask.astype(np.float32) * (1.0 - scalp_mask)
+    pore_amp = (0.20 + 0.35 * face_mask + 0.45 * t_zone + 0.25 * cheek_zone) * skin_zone.astype(np.float32)
+    lip_grooves = np.sin(px * 950.0) * 0.32 * lip_mask
 
     total_h = pore_h * pore_amp + lip_grooves
     dh_dx = np.roll(total_h, -1, axis=1) - np.roll(total_h, 1, axis=1)
     dh_dy = np.roll(total_h, -1, axis=0) - np.roll(total_h, 1, axis=0)
-    strength = 10.5
+    strength = 2.6
     nm[:, :, 0] = np.clip(nm[:, :, 0] - dh_dx * strength, 0, 255)
     nm[:, :, 1] = np.clip(nm[:, :, 1] - dh_dy * strength, 0, 255)
 
-    base_rough = np.full((H, W), 118.0, dtype=np.float32)
-    base_rough = base_rough * (1.0 - cheek_zone * 0.85) + 144.0 * (cheek_zone * 0.85)
-    base_rough = base_rough * (1.0 - t_zone * 0.90) + 76.0 * (t_zone * 0.90)
-    base_rough = base_rough * (1.0 - lip_mask * 0.95) + 58.0 * (lip_mask * 0.95)
-    base_rough = np.clip(base_rough - pore_h * 6.5, 48.0, 200.0)
+    base_rough = np.full((H, W), 126.0, dtype=np.float32)
+    base_rough = base_rough * (1.0 - cheek_zone * 0.85) + 148.0 * (cheek_zone * 0.85)
+    base_rough = base_rough * (1.0 - t_zone * 0.90) + 86.0 * (t_zone * 0.90)
+    base_rough = base_rough * (1.0 - lip_mask * 0.95) + 60.0 * (lip_mask * 0.95)
+    base_rough = base_rough * (1.0 - scalp_mask * 0.85) + 195.0 * (scalp_mask * 0.85)
+    base_rough = np.clip(base_rough - pore_h * 3.0, 52.0, 210.0)
 
-    rough_blend = skin_zone.astype(np.float32) * 0.82
+    rough_blend = np.clip(skin_zone.astype(np.float32) * 0.84 + scalp_mask * 0.85, 0.0, 1.0)
     mr[:, :, 1] = mr[:, :, 1] * (1.0 - rough_blend) + base_rough * rough_blend
     mr[:, :, 2] = 0.0
 
@@ -624,14 +658,15 @@ def enhance_eye_texture(eye_bytes, seed=7):
     iris_mask = smoothstep(64.0, 72.0, r) * (1.0 - smoothstep(186.0, 198.0, r))
     pupil_mask = 1.0 - smoothstep(65.0, 72.0, r)
 
-    col_blue = np.array([78.0, 168.0, 232.0], dtype=np.float32)
-    col_ice = np.array([152.0, 214.0, 248.0], dtype=np.float32)
-    col_honey = np.array([204.0, 140.0, 48.0], dtype=np.float32)
-    col_amber = np.array([158.0, 96.0, 28.0], dtype=np.float32)
-    col_charcoal = np.array([18.0, 21.0, 26.0], dtype=np.float32)
+    # Realistic natural biological iris palette (never cartoon neon)
+    col_blue = np.array([62.0, 102.0, 132.0], dtype=np.float32)
+    col_ice = np.array([118.0, 162.0, 188.0], dtype=np.float32)
+    col_honey = np.array([162.0, 112.0, 44.0], dtype=np.float32)
+    col_amber = np.array([114.0, 70.0, 26.0], dtype=np.float32)
+    col_charcoal = np.array([15.0, 17.0, 21.0], dtype=np.float32)
 
     t_wavy = t + 0.055 * bundles + 0.02 * fibers
-    w_honey = smoothstep(0.24, 0.44, t_wavy) * (1.0 - smoothstep(0.72, 0.88, t_wavy))
+    w_honey = smoothstep(0.26, 0.46, t_wavy) * (1.0 - smoothstep(0.72, 0.88, t_wavy))
     w_limbus = smoothstep(0.70, 0.86, t_wavy)
     w_blue = np.clip(1.0 - w_honey - w_limbus, 0.0, 1.0)
 
@@ -645,18 +680,22 @@ def enhance_eye_texture(eye_bytes, seed=7):
         + col_charcoal[None, None, :] * w_limbus[..., None]
     )
 
-    collarette = np.exp(-0.5 * ((t_wavy - 0.34) / 0.04) ** 2) * 0.22
+    collarette = np.exp(-0.5 * ((t_wavy - 0.34) / 0.04) ** 2) * 0.24
     iris_rgb *= (1.0 - collarette[..., None])
 
-    pupil_rgb = np.array([7.0, 7.0, 10.0], dtype=np.float32)
+    pupil_rgb = np.array([6.0, 6.0, 8.0], dtype=np.float32)
 
     sclera_mask = smoothstep(194.0, 210.0, r)
-    sclera_rgb = np.clip(arr[:, :, :3] * np.array([1.10, 1.12, 1.12], dtype=np.float32), 0, 248)
+    sclera_rgb = np.clip(arr[:, :, :3] * np.array([1.02, 1.03, 1.03], dtype=np.float32), 0, 232)
 
     out_rgb = arr[:, :, :3].copy()
     out_rgb = out_rgb * (1.0 - sclera_mask[..., None]) + sclera_rgb * sclera_mask[..., None]
     out_rgb = out_rgb * (1.0 - iris_mask[..., None]) + iris_rgb * iris_mask[..., None]
     out_rgb = out_rgb * (1.0 - pupil_mask[..., None]) + pupil_rgb[None, None, :] * pupil_mask[..., None]
+
+    # Subtle natural upper-eyelid ambient shadow on top quadrant of eyeball
+    lid_shadow = 1.0 - 0.24 * (1.0 - smoothstep(cy - 180.0, cy - 35.0, yy))
+    out_rgb *= lid_shadow[..., None]
 
     arr[:, :, :3] = np.clip(out_rgb, 0, 255)
     arr[:, :, 3] = 255.0
@@ -675,12 +714,12 @@ def generate_hair_strand_texture():
     alpha = np.zeros((H, W), dtype=np.float32)
     strand_val = np.zeros((H, W), dtype=np.float32)
 
-    for _ in range(136):
-        u0 = rng.uniform(0.05, 0.95)
-        freq = rng.uniform(1.6, 3.2)
+    for _ in range(260):
+        u0 = rng.uniform(0.06, 0.94)
+        freq = rng.uniform(1.8, 3.8)
         phase = rng.uniform(0, 2 * math.pi)
-        amp = rng.uniform(0.010, 0.026) * (0.25 + 0.75 * v[:, 0])
-        width = rng.uniform(0.008, 0.022) * (1.0 - 0.32 * np.maximum(0.0, v[:, 0] - 0.72))
+        amp = rng.uniform(0.008, 0.022) * (0.20 + 0.80 * v[:, 0])
+        width = rng.uniform(0.0035, 0.0095) * (1.0 - 0.35 * np.maximum(0.0, v[:, 0] - 0.72))
         center = u0 + amp * np.sin(v[:, 0] * freq * math.pi + phase)
         dist = np.abs(u - center[:, None]) / width[:, None]
         s = np.exp(-0.5 * (dist ** 2)) * rng.uniform(0.55, 1.0)
@@ -688,22 +727,22 @@ def generate_hair_strand_texture():
         strand_val += s * rng.uniform(0.6, 1.15)
 
     edge_fade = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.84, 1.0, u))
-    tip_noise = 0.76 + 0.24 * np.sin(u * 42.0 + 0.7) * np.cos(u * 79.0)
-    tip_fade = 1.0 - smoothstep(0.80 * tip_noise, 1.0, v)
-    root_fade = smoothstep(0.0, 0.025, v)
-    alpha = np.clip(alpha * edge_fade * tip_fade * root_fade * 1.25, 0.0, 1.0)
+    tip_noise = 0.74 + 0.26 * np.sin(u * 52.0 + 0.7) * np.cos(u * 89.0)
+    tip_fade = 1.0 - smoothstep(0.76 * tip_noise, 1.0, v)
+    root_fade = smoothstep(0.0, 0.05, v)
+    alpha = np.clip(alpha * edge_fade * tip_fade * root_fade * 1.15, 0.0, 1.0)
 
     shade = np.clip(strand_val / (strand_val.max() + 1e-6), 0.0, 1.0)
     rgba = np.zeros((H, W, 4), dtype=np.uint8)
-    rgba[:, :, 0] = np.clip(14 + 34 * shade, 0, 255).astype(np.uint8)
-    rgba[:, :, 1] = np.clip(12 + 26 * shade, 0, 255).astype(np.uint8)
-    rgba[:, :, 2] = np.clip(15 + 24 * shade, 0, 255).astype(np.uint8)
+    rgba[:, :, 0] = np.clip(12 + 34 * shade, 0, 255).astype(np.uint8)
+    rgba[:, :, 1] = np.clip(10 + 26 * shade, 0, 255).astype(np.uint8)
+    rgba[:, :, 2] = np.clip(12 + 24 * shade, 0, 255).astype(np.uint8)
     rgba[:, :, 3] = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
 
-    dx = np.roll(strand_val, -1, axis=1) - np.roll(strand_val, 1, axis=1)
-    dy = np.roll(strand_val, -1, axis=0) - np.roll(strand_val, 1, axis=0)
+    dx = np.roll(shade, -1, axis=1) - np.roll(shade, 1, axis=1)
+    dy = np.roll(shade, -1, axis=0) - np.roll(shade, 1, axis=0)
     nm = np.zeros((H, W, 4), dtype=np.uint8)
-    nm[:, :, 0] = np.clip(128 - dx * 90.0, 0, 255).astype(np.uint8)
+    nm[:, :, 0] = np.clip(128 - dx * 95.0, 0, 255).astype(np.uint8)
     nm[:, :, 1] = np.clip(128 - dy * 30.0, 0, 255).astype(np.uint8)
     nm[:, :, 2] = 248
     nm[:, :, 3] = 255
@@ -716,6 +755,10 @@ def generate_hair_strand_texture():
 
 
 def build_long_wavy_hair_mesh(joint_names):
+    """
+    Build Type 2B/2C lower-back wavy hair locks emerging seamlessly from behind/underneath
+    Baked hair cards' crown and temples (zero chunky triangles over the forehead or eyes).
+    """
     rng = np.random.default_rng(2026)
     idx_head = joint_names.index("mixamorigHead")
     idx_neck = joint_names.index("mixamorigNeck")
@@ -728,6 +771,10 @@ def build_long_wavy_hair_mesh(joint_names):
     joints = []
     weights = []
     indices = []
+
+    cols_per_row = 5
+    u_coords = [0.0, 0.25, 0.5, 0.75, 1.0]
+    arch_profile = [0.0, 0.16, 0.24, 0.16, 0.0]
 
     def add_strand_ribbon(pts_center, widths, rolls):
         n = len(pts_center)
@@ -758,10 +805,6 @@ def build_long_wavy_hair_mesh(joint_names):
             rad_r = rad_r / (np.linalg.norm(rad_r) + 1e-8)
 
             w = widths[i] * 0.5
-            p_l = p - side_r * w
-            p_m = p + rad_r * (w * 0.20)
-            p_r = p + side_r * w
-
             v_coord = i / float(n - 1)
             y = p[1]
             if y >= 1.49:
@@ -780,7 +823,10 @@ def build_long_wavy_hair_mesh(joint_names):
             j_tup = [j for j, _ in jw]
             w_tup = [wt / wsum for _, wt in jw]
 
-            for u_c, pt in [(0.0, p_l), (0.5, p_m), (1.0, p_r)]:
+            for ci in range(cols_per_row):
+                u_c = u_coords[ci]
+                lat = (u_c - 0.5) * 2.0
+                pt = p + side_r * (lat * w) + rad_r * (arch_profile[ci] * w)
                 positions.append(pt)
                 normals.append(rad_r)
                 uvs.append([u_c, v_coord])
@@ -788,127 +834,86 @@ def build_long_wavy_hair_mesh(joint_names):
                 weights.append(w_tup)
 
             if i < n - 1:
-                r0 = base_v + i * 3
-                r1 = base_v + (i + 1) * 3
-                indices.extend([r0, r1, r0 + 1, r0 + 1, r1, r1 + 1])
-                indices.extend([r0 + 1, r1 + 1, r0 + 2, r0 + 2, r1 + 1, r1 + 2])
+                r0 = base_v + i * cols_per_row
+                r1 = base_v + (i + 1) * cols_per_row
+                for ci in range(cols_per_row - 1):
+                    indices.extend([r0 + ci, r1 + ci, r0 + ci + 1, r0 + ci + 1, r1 + ci, r1 + ci + 1])
 
-    n_seg = 36
-    for s_idx in range(120):
-        is_crown_fill = s_idx < 20
-        is_parting = 20 <= s_idx < 44
-        is_framing = 44 <= s_idx < 60
-        is_halo = s_idx >= 106
+    n_seg = 40
+    for s_idx in range(110):
+        is_side = s_idx < 28
+        is_halo = s_idx >= 94
 
-        if is_crown_fill:
-            # Dense center-parted hairline strands arching from front forehead hairline over temples
+        if is_side:
+            # Side-framing waves emerging behind/below the ear/temple hairline of Baked hair cards
             side_sign = 1.0 if (s_idx % 2 == 0) else -1.0
-            part_t = (s_idx // 2) / 10.0
-            az_root = side_sign * (0.06 + part_t * 0.48)
-            az_mid = side_sign * (1.28 + part_t * 0.55)
-            y_start = 1.630 + 0.022 * math.sin(part_t * math.pi * 0.7)
-            length_y = rng.uniform(0.32, 0.48)
-            wave_amp = rng.uniform(0.006, 0.012)
-            w_base = rng.uniform(0.044, 0.058)
-        elif is_parting:
-            side_sign = 1.0 if (s_idx % 2 == 0) else -1.0
-            part_t = ((s_idx - 20) // 2) / 12.0
-            az_root = side_sign * (0.14 + part_t * 0.72)
-            az_mid = side_sign * (1.35 + part_t * 0.78)
-            y_start = 1.646 - part_t * 0.008
-            length_y = rng.uniform(0.50, 0.62)
+            az = side_sign * rng.uniform(1.48, 2.05)
+            y_start = rng.uniform(1.535, 1.595)
+            length_y = rng.uniform(0.36, 0.52)
             wave_amp = rng.uniform(0.010, 0.018)
-            w_base = rng.uniform(0.042, 0.056)
-        elif is_framing:
-            side_sign = 1.0 if (s_idx % 2 == 0) else -1.0
-            az_root = side_sign * rng.uniform(0.85, 1.35)
-            az_mid = side_sign * rng.uniform(1.38, 1.72)
-            y_start = rng.uniform(1.622, 1.646)
-            length_y = rng.uniform(0.38, 0.52)
-            wave_amp = rng.uniform(0.010, 0.018)
-            w_base = rng.uniform(0.026, 0.038)
+            w_base = rng.uniform(0.024, 0.036)
         elif is_halo:
-            az0 = rng.uniform(-3.05, 3.05)
-            if abs(az0) < 0.95:
-                az0 = math.copysign(rng.uniform(1.05, 3.05), az0 if az0 != 0 else 1.0)
-            az_root = az0
-            az_mid = az0
-            y_start = rng.uniform(1.625, 1.652)
-            length_y = rng.uniform(0.42, 0.58)
-            wave_amp = rng.uniform(0.015, 0.025)
+            az = rng.uniform(-3.14, 3.14)
+            if abs(az) < 1.55:
+                az = math.copysign(rng.uniform(1.60, 3.14), az if az != 0 else 1.0)
+            y_start = rng.uniform(1.555, 1.615)
+            length_y = rng.uniform(0.42, 0.56)
+            wave_amp = rng.uniform(0.014, 0.024)
             w_base = rng.uniform(0.012, 0.020)
         else:
             layer = s_idx % 3
-            az0 = rng.uniform(-3.12, 3.12)
-            if abs(az0) < 1.05:
-                az0 = math.copysign(rng.uniform(1.05, 3.12), az0 if az0 != 0 else 1.0)
-            az_root = az0
-            az_mid = az0
-            y_start = rng.uniform(1.625, 1.652) + layer * 0.002
-            length_y = rng.uniform(0.52, 0.64) - layer * 0.012
-            wave_amp = rng.uniform(0.013, 0.023) * (0.82 + 0.22 * layer)
-            w_base = rng.uniform(0.042, 0.058)
+            az = rng.uniform(-3.14, 3.14)
+            if abs(az) < 1.62:
+                az = math.copysign(rng.uniform(1.62, 3.14), az if az != 0 else 1.0)
+            y_start = rng.uniform(1.560, 1.622) - layer * 0.004
+            length_y = rng.uniform(0.50, 0.62) - layer * 0.012
+            wave_amp = rng.uniform(0.012, 0.022) * (0.85 + 0.2 * layer)
+            w_base = rng.uniform(0.028, 0.044)
 
         pts = []
         widths = []
         rolls = []
-        wave_freq = rng.uniform(2.6, 4.0)
+        wave_freq = rng.uniform(2.8, 4.2)
         wave_phase = rng.uniform(0, 2 * math.pi)
-        layer_off = 0.007 if is_halo else (0.0025 * (s_idx % 3))
+        layer_off = 0.006 if is_halo else (0.0025 * (s_idx % 3))
 
         for i in range(n_seg):
             t = i / float(n_seg - 1)
             y = y_start - t * length_y
 
-            # Smooth continuous sweep from crown center part out around skull -> cheeks -> back
-            sweep_t = float(smoothstep(1.645, 1.545, y))
-            az = az_root * (1.0 - sweep_t) + az_mid * sweep_t
+            # Root anchored smoothly inside Baked hair cards nape/crown shell, flowing out cleanly past shoulders
+            norm_y = float(np.clip((y - 1.540) / 0.110, 0.0, 1.0))
+            skull_arch = math.sqrt(max(0.08, 1.0 - norm_y * norm_y))
+            r_skull_x = 0.078 * skull_arch + layer_off
+            r_skull_z = 0.086 * skull_arch + layer_off
 
-            # True 3D skull ellipsoid profile from apex (1.645) down to ear/brow plane (1.545)
-            norm_y = float(np.clip((y - 1.542) / 0.106, 0.0, 1.0))
-            skull_arch = math.sqrt(max(0.03, 1.0 - norm_y * norm_y))
-            r_skull_x = max(0.024, 0.084 * skull_arch) + layer_off + 0.006
-            r_skull_z = max(0.028, 0.090 * skull_arch) + layer_off + 0.007
+            body_t = float(smoothstep(1.540, 1.020, y))
+            nape_blend = float(smoothstep(1.545, 1.410, y))
 
-            body_t = float(smoothstep(1.560, 1.050, y))
-            nape_blend = float(smoothstep(1.560, 1.430, y))
-
-            spread_x = r_skull_x * (1.0 - nape_blend) + (0.092 + 0.072 * math.sin(body_t * math.pi * 0.65) + layer_off) * nape_blend
-            if is_crown_fill or is_parting or is_framing:
+            if is_side:
                 side_sign = 1.0 if math.sin(az) >= 0 else -1.0
                 px_skull = math.sin(az) * r_skull_x
-                px_drape = side_sign * (0.086 + 0.048 * math.sin(body_t * math.pi * 0.72))
+                px_drape = side_sign * (0.092 + 0.058 * math.sin(body_t * math.pi * 0.68))
                 px = px_skull * (1.0 - nape_blend) + px_drape * nape_blend
-                pz_skull = 0.018 + math.cos(az) * r_skull_z
-                pz_drape = 0.016 * (1.0 - body_t) - 0.042 * body_t + layer_off
+                pz_skull = -0.006 + math.cos(az) * r_skull_z
+                pz_drape = -0.015 * (1.0 - body_t) - 0.055 * body_t + layer_off
                 pz = pz_skull * (1.0 - nape_blend) + pz_drape * nape_blend
             else:
+                spread_x = r_skull_x * (1.0 - nape_blend) + (0.096 + 0.068 * math.sin(body_t * math.pi * 0.65) + layer_off) * nape_blend
                 px = math.sin(az) * spread_x
-                pz_skull = 0.016 + math.cos(az) * r_skull_z
-                back_z_surface = -0.082 + 0.032 * float(smoothstep(1.32, 1.06, y))
-                if math.cos(az) < 0.20:
-                    pz_drape = min(-0.078, back_z_surface - 0.018 - layer_off) + math.cos(az) * 0.030
-                else:
-                    pz_drape = math.cos(az) * (0.086 + 0.025 * body_t)
+                pz_skull = -0.010 + math.cos(az) * r_skull_z
+                back_z_surface = -0.084 + 0.032 * float(smoothstep(1.30, 1.04, y))
+                pz_drape = min(-0.082, back_z_surface - 0.018 - layer_off) + math.cos(az) * 0.028
                 pz = pz_skull * (1.0 - nape_blend) + pz_drape * nape_blend
 
-            # Face-oval clearance so zero hair ribbons cross in front of eyes or cheeks
-            if 1.42 < y < 1.592 and pz > 0.026:
-                eye_fade = float(smoothstep(1.592, 1.540, y)) * (1.0 - float(smoothstep(1.45, 1.40, y)))
-                min_x = 0.078 + 0.010 * eye_fade
-                if abs(px) < min_x:
-                    sign_x = 1.0 if px >= 0 else -1.0
-                    px = px * (1.0 - eye_fade) + (sign_x * min_x) * eye_fade
-                pz = min(pz, 0.040 + 0.024 * (1.0 - eye_fade))
-
-            wave_env = float(smoothstep(0.14, 0.38, t)) * (1.0 - 0.10 * t)
+            wave_env = float(smoothstep(0.08, 0.32, t)) * (1.0 - 0.08 * t)
             wx = math.sin(t * wave_freq * math.pi + wave_phase) * wave_amp * wave_env
-            wz = math.cos(t * wave_freq * math.pi * 0.85 + wave_phase * 1.3) * (wave_amp * 0.56) * wave_env
+            wz = math.cos(t * wave_freq * math.pi * 0.85 + wave_phase * 1.3) * (wave_amp * 0.54) * wave_env
 
             pts.append(np.array([px + wx, y, pz + wz], dtype=np.float32))
-            root_taper = 0.48 + 0.52 * float(smoothstep(0.0, 0.15, t))
+            root_taper = 0.55 + 0.45 * float(smoothstep(0.0, 0.14, t))
             widths.append(w_base * root_taper * (1.0 - 0.25 * float(smoothstep(0.65, 1.0, t))))
-            rolls.append(0.24 * math.sin(t * 5.0 + wave_phase))
+            rolls.append(0.22 * math.sin(t * 5.0 + wave_phase))
 
         add_strand_ribbon(pts, widths, rolls)
 
