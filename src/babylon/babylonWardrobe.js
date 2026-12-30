@@ -190,7 +190,7 @@ function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, nam
   }
   mesh.material = mat;
   mesh.receiveShadows = true;
-  mesh.isPickable = false;
+  mesh.isPickable = true;
   mesh.setEnabled(false);
   return mesh;
 }
@@ -276,6 +276,8 @@ class ClothSkirtSim {
     this.mesh.receiveShadows = true;
     this.mesh.isPickable = false;
     this.mesh.alwaysSelectAsActiveMesh = true;
+    this.grabIdx = -1;
+    this.grabTarget = new Vector3();
 
     this.reset();
   }
@@ -292,11 +294,49 @@ class ClothSkirtSim {
       this.curr[i * 3 + 1] = this.prev[i * 3 + 1] = wp.y;
       this.curr[i * 3 + 2] = this.prev[i * 3 + 2] = wp.z;
     }
+    this.grabIdx = -1;
   }
 
   setVisible(vis) {
     this.mesh.setEnabled(vis);
+    this.mesh.isPickable = vis;
     if (vis) this.reset();
+    else this.grabIdx = -1;
+  }
+
+  startClothGrab(worldPt) {
+    if (!this.mesh.isEnabled() || !worldPt) return false;
+    let best = -1;
+    let bestD2 = 0.04; // within 20cm
+    const n = this.curr.length / 3;
+    for (let i = 0; i < n; i++) {
+      if (this.pinned[i]) continue;
+      const dx = this.curr[i * 3] - worldPt.x;
+      const dy = this.curr[i * 3 + 1] - worldPt.y;
+      const dz = this.curr[i * 3 + 2] - worldPt.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = i;
+      }
+    }
+    if (best < 0) return false;
+    this.grabIdx = best;
+    this.grabTarget.set(this.curr[best * 3], this.curr[best * 3 + 1], this.curr[best * 3 + 2]);
+    return true;
+  }
+
+  moveClothGrab(dxPx, dyPx, camera) {
+    if (this.grabIdx < 0) return;
+    const invView = this.scene.getViewMatrix().clone().invert();
+    const camRight = Vector3.TransformNormal(Vector3.Right(), invView).normalize();
+    const camUp = Vector3.TransformNormal(Vector3.Up(), invView).normalize();
+    const scale = (camera?.radius || 2.5) * 0.00072;
+    this.grabTarget.addInPlace(camRight.scale(dxPx * scale)).addInPlace(camUp.scale(-dyPx * scale));
+  }
+
+  endClothGrab() {
+    this.grabIdx = -1;
   }
 
   step(dt, colliders, windX = 0) {
@@ -342,6 +382,24 @@ class ClothSkirtSim {
       this.curr[i3] += vx + windX * safeDt * safeDt + (wx - this.curr[i3]) * spring;
       this.curr[i3 + 1] += vy - 6.8 * safeDt * safeDt + (wy - this.curr[i3 + 1]) * (spring * 1.45);
       this.curr[i3 + 2] += vz + (wz - this.curr[i3 + 2]) * spring;
+    }
+
+    if (this.grabIdx >= 0) {
+      const gx0 = this.curr[this.grabIdx * 3];
+      const gy0 = this.curr[this.grabIdx * 3 + 1];
+      const gz0 = this.curr[this.grabIdx * 3 + 2];
+      const dxGoal = this.grabTarget.x - gx0;
+      const dyGoal = this.grabTarget.y - gy0;
+      const dzGoal = this.grabTarget.z - gz0;
+      for (let i = this.segs; i < n; i++) {
+        const d = Math.hypot(this.curr[i * 3] - gx0, this.curr[i * 3 + 1] - gy0, this.curr[i * 3 + 2] - gz0);
+        if (d < 0.14) {
+          const w = Math.exp(-((d / 0.08) ** 2)) * 0.65;
+          this.curr[i * 3] += dxGoal * w;
+          this.curr[i * 3 + 1] += dyGoal * w;
+          this.curr[i * 3 + 2] += dzGoal * w;
+        }
+      }
     }
 
     for (let iter = 0; iter < 2; iter++) {
@@ -481,7 +539,7 @@ export class BabylonWardrobeManager {
         "Boutique_WideTrousers",
         (x, y) => y >= 0.09 && y <= 1.01 && Math.abs(x) < 0.24,
         (x, y) => 0.0040 + Math.max(0, 0.85 - y) * 0.022,
-        { rgb: [204, 186, 162], roughness: 0.72, sheenIntensity: 0.30, sheenColor: new Color3(0.75, 0.68, 0.58), followTouch: false }
+        { rgb: [204, 186, 162], roughness: 0.72, sheenIntensity: 0.30, sheenColor: new Color3(0.75, 0.68, 0.58), followTouch: true }
       );
       this.silkHalterMesh = buildSkinnedGarmentFromBody(
         scene,
@@ -491,7 +549,7 @@ export class BabylonWardrobeManager {
         "Boutique_SilkHalter",
         (x, y, z) => y >= 1.12 && y <= 1.40 && Math.abs(x) < 0.148 && (z > -0.02 || y < 1.24),
         () => 0.0038,
-        { rgb: [168, 52, 68], roughness: 0.32, sheenIntensity: 0.68, sheenColor: new Color3(0.95, 0.38, 0.48), followTouch: false }
+        { rgb: [168, 52, 68], roughness: 0.32, sheenIntensity: 0.68, sheenColor: new Color3(0.95, 0.38, 0.48), followTouch: true }
       );
       this.overshirtMesh = buildSkinnedGarmentFromBody(
         scene,
@@ -501,7 +559,7 @@ export class BabylonWardrobeManager {
         "Boutique_Overshirt",
         (x, y, z) => y >= 0.96 && y <= 1.44 && Math.abs(x) < 0.32 && !(z > 0.075 && Math.abs(x) < 0.055 && y < 1.33),
         () => 0.0074,
-        { rgb: [215, 224, 232], roughness: 0.78, sheenIntensity: 0.28, sheenColor: new Color3(0.82, 0.88, 0.94), followTouch: false }
+        { rgb: [215, 224, 232], roughness: 0.78, sheenIntensity: 0.28, sheenColor: new Color3(0.82, 0.88, 0.94), followTouch: true }
       );
     }
 
@@ -511,8 +569,21 @@ export class BabylonWardrobeManager {
 
     this.activeLook = "skinfit";
     this.activeSwatch = "charcoal";
+    this.activePrint = "ribbed";
     this.swatchColor("charcoal");
+    this.setPrintMode("ribbed");
     this.setLook("skinfit");
+  }
+
+  setPrintMode(printKey) {
+    const map = { ribbed: 0, lace: 1, mesh: 2, holo: 3 };
+    this.activePrint = printKey in map ? printKey : "ribbed";
+    if (this.uniformState?.markVal) {
+      this.uniformState.markVal.z = map[this.activePrint];
+    }
+    if (this.skinfitMat?.sheen) {
+      this.skinfitMat.sheen.intensity = this.activePrint === "holo" ? 0.68 : this.activePrint === "lace" ? 0.44 : 0.36;
+    }
   }
 
   swatchColor(swatchKey) {

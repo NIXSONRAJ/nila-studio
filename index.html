@@ -47,27 +47,38 @@
       <main class="viewport-stage">
         <canvas id="studio-canvas" class="mode-touch" tabindex="0"></canvas>
 
-        <div class="stage-overlay-top">
-          <div class="segmented-bar" role="group" aria-label="Interaction Mode">
-            <button class="seg-btn is-active" type="button" data-interact="touch" aria-pressed="true">
-              Touch Skin &amp; Fabric
-            </button>
-            <button class="seg-btn" type="button" data-interact="orbit" aria-pressed="false">
-              Orbit 360°
-            </button>
+        <div class="stage-top-stack">
+          <div class="stage-overlay-top">
+            <div class="segmented-bar" role="group" aria-label="Interaction Mode">
+              <button class="seg-btn is-active" type="button" data-interact="touch" aria-pressed="true">
+                Touch Skin &amp; Fabric
+              </button>
+              <button class="seg-btn" type="button" data-interact="orbit" aria-pressed="false">
+                Orbit 360°
+              </button>
+            </div>
+
+            <div class="segmented-bar" role="group" aria-label="Tissue &amp; Stress Visualization">
+              <button class="seg-btn is-active" type="button" data-viz="studio" aria-pressed="true">Studio PBR</button>
+              <button class="seg-btn" type="button" data-viz="stress" aria-pressed="false">Stress Map</button>
+              <button class="seg-btn" type="button" data-viz="tissue" aria-pressed="false">Tissue &amp; Fat</button>
+              <button class="seg-btn" type="button" data-viz="touch" aria-pressed="false">Touch Heat</button>
+              <button class="seg-btn" type="button" data-viz="thermal" aria-pressed="false">Thermal</button>
+              <button id="btn-mesh-wire" class="seg-btn" type="button" aria-pressed="false">Mesh</button>
+            </div>
+
+            <div class="segmented-bar" role="group" aria-label="Camera Presets">
+              <button class="seg-btn is-active" type="button" data-cam="front">Front</button>
+              <button class="seg-btn" type="button" data-cam="side">Side Profile</button>
+              <button class="seg-btn" type="button" data-cam="back">Back / Glutes</button>
+              <button class="seg-btn" type="button" data-cam="face">Face &amp; Pores</button>
+              <button class="seg-btn" type="button" data-cam="hips">Hips &amp; Tight Fit</button>
+            </div>
           </div>
 
-          <div class="segmented-bar" role="group" aria-label="Camera Presets">
-            <button class="seg-btn is-active" type="button" data-cam="front">Front</button>
-            <button class="seg-btn" type="button" data-cam="side">Side Profile</button>
-            <button class="seg-btn" type="button" data-cam="back">Back / Glutes</button>
-            <button class="seg-btn" type="button" data-cam="face">Face &amp; Pores</button>
-            <button class="seg-btn" type="button" data-cam="hips">Hips &amp; Tight Fit</button>
+          <div id="touch-readout" class="touch-readout">
+            Drag directly on skin, elastane, or skirt to grab/pull · Shift+Drag to pinch · Havok 15-zone boink live
           </div>
-        </div>
-
-        <div id="touch-readout" class="touch-readout">
-          Drag directly on skin/elastane to press · Shift+Drag to pull · Havok soft-tissue live
         </div>
 
         <section class="pose-dock" aria-label="Biomechanical Poses &amp; Motion">
@@ -168,6 +179,12 @@
                   <button type="button" class="swatch-btn" data-swatch="crimson" style="background:#7a2130" title="Crimson Clay"></button>
                   <button type="button" class="swatch-btn" data-swatch="cobalt" style="background:#1c315e" title="Midnight Cobalt"></button>
                   <button type="button" class="swatch-btn" data-swatch="sage" style="background:#2b4735" title="Forest Moss"></button>
+                </div>
+                <div class="chip-grid" style="margin-block-start: 10px;" role="group" aria-label="Garment Weave &amp; Print">
+                  <button type="button" class="chip-btn is-active" data-print="ribbed">Ribbed Knit</button>
+                  <button type="button" class="chip-btn" data-print="lace">Floral Lace</button>
+                  <button type="button" class="chip-btn" data-print="mesh">Diamond Mesh</button>
+                  <button type="button" class="chip-btn" data-print="holo">Iridescent Holo</button>
                 </div>
               </div>
 
@@ -380,15 +397,59 @@
                   <div class="slider-label-row"><label for="p-elastic">Havok Soft-Tissue Elasticity</label><output id="op-elastic">1.00x</output></div>
                   <input id="p-elastic" type="range" min="0.25" max="1.85" step="0.05" value="1.00" />
                 </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-jiggle-damp">Boink Rebound Damping</label><output id="op-jiggle-damp">0.85</output></div>
+                  <input id="p-jiggle-damp" type="range" min="0.25" max="1.65" step="0.05" value="0.85" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-touch-radius">Touch Grab Radius</label><output id="op-touch-radius">0.13 m</output></div>
+                  <input id="p-touch-radius" type="range" min="0.06" max="0.22" step="0.01" value="0.13" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-strain-gain">Stress Isoline Contrast</label><output id="op-strain-gain">1.25x</output></div>
+                  <input id="p-strain-gain" type="range" min="0.40" max="2.60" step="0.05" value="1.25" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Touch Gestures &amp; Body Impulses</h2>
+                  <span class="section-note" id="touch-boinks-badge">0 Boinks · 2.08 Hz</span>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Touch Gesture Tool">
+                  <button type="button" class="chip-btn is-active" data-gesture="pull">Pull / Grab</button>
+                  <button type="button" class="chip-btn" data-gesture="finger">Finger Poke</button>
+                  <button type="button" class="chip-btn" data-gesture="palm">Palm Squeeze</button>
+                  <button type="button" class="chip-btn" data-gesture="pinch">Pinch Lift</button>
+                  <button type="button" class="chip-btn" data-gesture="slap">Slap Impact</button>
+                </div>
+                <div class="chip-grid" style="margin-block-start: 8px;">
+                  <button id="btn-hop-impulse" type="button" class="btn btn-secondary">Hop Bounce</button>
+                  <button id="btn-shake-impulse" type="button" class="btn btn-secondary">Shake Jiggle</button>
+                  <button id="btn-oil-glow" type="button" class="btn btn-secondary" aria-pressed="false">Oil / Sweat Glow</button>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Touch Zone &amp; Fat Compliance</h2>
+                  <span class="section-note" id="touch-waves-badge">0 Waves Active</span>
+                </div>
+                <div class="touch-zone-card">
+                  <div class="touch-zone-row"><span>Zone</span><strong id="touch-zone-name">Ready (Bust / Glute / Thigh / Cheek)</strong></div>
+                  <div class="touch-zone-row"><span>Softness Compliance</span><strong id="touch-zone-comp">--</strong></div>
+                  <div class="touch-zone-row"><span>Resonant Bounce</span><strong id="touch-bounce-hz">2.08 Hz · 0 Boinks</strong></div>
+                  <div class="touch-zone-row"><span>Active Look Mode</span><strong id="touch-look-name">Studio PBR</strong></div>
+                </div>
               </div>
 
               <div class="section-block">
                 <h2>Architecture &amp; Havok Verification</h2>
                 <ul class="physics-notes">
                   <li><strong>Engine:</strong> Babylon.js 9 (auto WebGPU WGSL on Windows GPU / WebGL2 GLSL fallback).</li>
-                  <li><strong>Havok Physics V2:</strong> 14 articulated skeleton capsule colliders + 7 6DoF spring soft-tissue bodies.</li>
-                  <li><strong>Skin Photophysics:</strong> 4K Albedo, Normal Pores, Cavity AO, Regional T-Zone/Matte Roughness, SubSurface SSS, Sheen &amp; ClearCoat.</li>
-                  <li><strong>Direct Touch:</strong> Raycast pointer applies real Havok impulse + post-skinning Poisson rim bulge &amp; rebound.</li>
+                  <li><strong>Havok Physics V2:</strong> 14 articulated skeleton capsule colliders + 15 6DoF full-body spring soft-tissue nodes.</li>
+                  <li><strong>Touch Boink Solver:</strong> 4-slot underdamped harmonic waves with localized left/right adipose compliance &amp; Poisson rim bulge.</li>
+                  <li><strong>Skin Photophysics:</strong> 4K Albedo, Normal Pores, Cavity AO, Regional Velvet/T-Zone Roughness, SubSurface SSS, Sheen &amp; ClearCoat.</li>
                 </ul>
               </div>
             </div>

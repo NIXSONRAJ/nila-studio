@@ -626,18 +626,41 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
         np.exp(-0.5 * ((py - 0.47) / 0.032) ** 2)
         * (1.0 - smoothstep(0.10, 0.18, absx))
         * smoothstep(0.02, 0.06, pz)
-    ) * 0.40
+    ) * 0.44
     clavicle_blush = (
         np.exp(-0.5 * ((py - 1.335) / 0.025) ** 2)
         * np.exp(-0.5 * ((absx - 0.065) / 0.045) ** 2)
         * smoothstep(0.03, 0.07, pz)
-    ) * 0.35
+    ) * 0.36
+    elbow_blush = (
+        np.exp(-0.5 * ((absx - 0.276) / 0.028) ** 2)
+        * np.exp(-0.5 * ((py - 1.145) / 0.032) ** 2)
+    ) * 0.34
+    hip_glute_blush = (
+        np.exp(-0.5 * ((py - 0.835) / 0.085) ** 2)
+        * (1.0 - smoothstep(0.14, 0.21, absx))
+        * (0.35 + 0.65 * smoothstep(0.0, -0.10, pz))
+    ) * 0.34
+    thigh_inner_blush = (
+        np.exp(-0.5 * ((py - 0.68) / 0.095) ** 2)
+        * (1.0 - smoothstep(0.02, 0.09, absx))
+    ) * 0.30
 
     total_blush = np.clip(
-        (cheek_blush * 0.18 + nose_blush * 0.14 + ear_blush * 0.18 + knuckle_blush * 0.12 + knee_blush * 0.12 + clavicle_blush * 0.10),
-        0.0, 0.24
+        (
+            cheek_blush * 0.19
+            + nose_blush * 0.15
+            + ear_blush * 0.18
+            + knuckle_blush * 0.13
+            + knee_blush * 0.13
+            + clavicle_blush * 0.11
+            + elbow_blush * 0.10
+            + hip_glute_blush * 0.09
+            + thigh_inner_blush * 0.07
+        ),
+        0.0, 0.26
     ) * skin_zone.astype(np.float32)
-    blush_target = np.array([204.0, 122.0, 108.0], dtype=np.float32)
+    blush_target = np.array([204.0, 120.0, 106.0], dtype=np.float32)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - total_blush[..., None]) + blush_target[None, None, :] * total_blush[..., None]
 
     # Naturally rosy soft lips
@@ -651,26 +674,29 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     lip_tint = np.array([178.0, 92.0, 88.0], dtype=np.float32)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - 0.42 * lip_mask[..., None]) + lip_tint[None, None, :] * (0.42 * lip_mask[..., None])
 
-    # Subtle organic beauty marks / moles
+    # Subtle organic beauty marks / moles across face, collarbone, arm, abdomen & thigh
     moles = [
         (-0.038, 1.512, 0.082, 0.0016, 0.48),
         (0.052, 1.330, 0.068, 0.0020, 0.42),
         (-0.295, 1.145, 0.015, 0.0022, 0.40),
+        (0.068, 1.015, 0.105, 0.0020, 0.38),
+        (-0.115, 0.695, 0.085, 0.0022, 0.36),
     ]
     for mx, my, mz, mr_rad, strength in moles:
         d2 = (px - mx) ** 2 + (py - my) ** 2 + (pz - mz) ** 2
         m_w = np.exp(-0.5 * d2 / (mr_rad ** 2)) * skin_zone.astype(np.float32) * strength
         bc[:, :, :3] *= (1.0 - m_w[..., None] * 0.60)
 
-    # Subcutaneous micro-veins (forearms, wrists, dorsal hands, upper chest, dorsal feet)
+    # Subcutaneous micro-veins (forearms, wrists, dorsal hands, upper chest, inner thighs, calves, dorsal feet)
     forearm_vein_zone = smoothstep(0.27, 0.36, absx) * (1.0 - smoothstep(0.46, 0.56, absx)) * smoothstep(-0.02, 0.04, pz)
     chest_vein_zone = smoothstep(1.22, 1.32, py) * (1.0 - smoothstep(1.38, 1.44, py)) * smoothstep(0.03, 0.09, absx) * smoothstep(0.03, 0.09, pz)
+    thigh_vein_zone = np.exp(-0.5 * ((py - 0.64) / 0.13) ** 2) * (1.0 - smoothstep(0.11, 0.19, absx)) * 0.50
     foot_vein_zone = (1.0 - smoothstep(0.045, 0.095, py)) * smoothstep(0.02, 0.09, pz)
     vein_branch = (
         np.exp(-((np.sin(px * 48.0 + py * 26.0 + np.cos(pz * 55.0) * 1.4)) / 0.16) ** 2)
         * np.exp(-((np.cos(py * 62.0 - absx * 34.0)) / 0.34) ** 2)
     )
-    vein_mask = np.clip((forearm_vein_zone * 0.9 + chest_vein_zone * 0.65 + foot_vein_zone * 0.75) * vein_branch, 0.0, 1.0) * skin_zone.astype(np.float32) * 0.13
+    vein_mask = np.clip((forearm_vein_zone * 0.9 + chest_vein_zone * 0.65 + thigh_vein_zone * 0.65 + foot_vein_zone * 0.75) * vein_branch, 0.0, 1.0) * skin_zone.astype(np.float32) * 0.14
     vein_col = np.array([78.0, 108.0, 118.0], dtype=np.float32)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - vein_mask[..., None]) + vein_col[None, None, :] * vein_mask[..., None]
 
@@ -696,38 +722,56 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     t_zone = np.clip(t_zone, 0.0, 1.0)
 
     face_mask = smoothstep(1.44, 1.48, py) * mask.astype(np.float32) * (1.0 - scalp_mask)
-    pore_amp = (0.22 + 0.38 * face_mask + 0.48 * t_zone + 0.26 * cheek_zone) * skin_zone.astype(np.float32)
+    limb_grain = smoothstep(0.10, 0.85, py) * (1.0 - smoothstep(0.88, 1.05, py)) * 0.22 + smoothstep(0.20, 0.45, absx) * 0.20
+    pore_amp = (0.34 + 0.40 * face_mask + 0.48 * t_zone + 0.28 * cheek_zone + limb_grain) * skin_zone.astype(np.float32)
     lip_grooves = np.sin(px * 950.0) * 0.34 * lip_mask
 
-    # Joint & anatomical compression creases (knuckles, inner elbows, neck folds, knee creases)
+    # Joint & anatomical compression creases (knuckles, inner elbows, neck folds, knee creases, under-glute fold)
     knuckle_creases = np.sin(absx * 1150.0) * smoothstep(0.39, 0.50, absx) * (1.0 - smoothstep(0.95, 1.04, py)) * 0.45
-    elbow_creases = np.sin(absx * 480.0 + py * 320.0) * np.exp(-0.5 * ((absx - 0.285) / 0.032) ** 2) * smoothstep(0.0, 0.04, pz + 0.015) * 0.38
-    neck_creases = np.sin(py * 420.0) * np.exp(-0.5 * ((py - 1.430) / 0.024) ** 2) * smoothstep(0.01, 0.06, pz) * 0.28
-    knee_creases = np.sin(py * 460.0) * np.exp(-0.5 * ((py - 0.472) / 0.025) ** 2) * (1.0 - smoothstep(0.11, 0.17, absx)) * 0.35
+    elbow_creases = np.sin(absx * 480.0 + py * 320.0) * np.exp(-0.5 * ((absx - 0.285) / 0.032) ** 2) * smoothstep(0.0, 0.04, pz + 0.015) * 0.40
+    neck_creases = np.sin(py * 420.0) * np.exp(-0.5 * ((py - 1.430) / 0.024) ** 2) * smoothstep(0.01, 0.06, pz) * 0.30
+    knee_creases = np.sin(py * 460.0) * np.exp(-0.5 * ((py - 0.472) / 0.025) ** 2) * (1.0 - smoothstep(0.11, 0.17, absx)) * 0.38
+    glute_crease = np.sin(py * 380.0) * np.exp(-0.5 * ((py - 0.760) / 0.020) ** 2) * (1.0 - smoothstep(0.10, 0.18, absx)) * smoothstep(-0.02, -0.09, pz) * 0.34
 
-    total_h = pore_h * pore_amp + lip_grooves + (knuckle_creases + elbow_creases + neck_creases + knee_creases) * skin_zone.astype(np.float32)
+    total_h = pore_h * pore_amp + lip_grooves + (knuckle_creases + elbow_creases + neck_creases + knee_creases + glute_crease) * skin_zone.astype(np.float32)
     dh_dx = np.roll(total_h, -1, axis=1) - np.roll(total_h, 1, axis=1)
     dh_dy = np.roll(total_h, -1, axis=0) - np.roll(total_h, 1, axis=0)
-    strength = 2.8
+    strength = 3.1
     nm[:, :, 0] = np.clip(nm[:, :, 0] - dh_dx * strength, 0, 255)
     nm[:, :, 1] = np.clip(nm[:, :, 1] - dh_dy * strength, 0, 255)
 
-    # Regional PBR roughness (T-zone oil shine vs matte cheeks vs velvety body)
+    # Regional PBR roughness across entire body: glossy T-zone & bony landmarks vs velvety adipose cushions
+    fat_cushion_zone = np.clip(
+        np.exp(-0.5 * ((py - 1.195) / 0.055) ** 2) * smoothstep(0.05, 0.14, pz) * 0.65
+        + np.exp(-0.5 * ((py - 0.835) / 0.085) ** 2) * (1.0 - smoothstep(0.15, 0.21, absx)) * 0.70
+        + np.exp(-0.5 * ((py - 0.655) / 0.11) ** 2) * (1.0 - smoothstep(0.12, 0.19, absx)) * 0.60,
+        0.0, 1.0
+    )
+    bony_shine_zone = np.clip(
+        clavicle_blush * 1.4
+        + knee_blush * 1.2
+        + np.exp(-0.5 * ((py - 0.28) / 0.11) ** 2) * smoothstep(0.02, 0.07, pz) * 0.55,
+        0.0, 1.0
+    )
     base_rough = np.full((H, W), 124.0, dtype=np.float32)
     base_rough = base_rough * (1.0 - cheek_zone * 0.85) + 150.0 * (cheek_zone * 0.85)
+    base_rough = base_rough * (1.0 - fat_cushion_zone * 0.45) + 136.0 * (fat_cushion_zone * 0.45)
+    base_rough = base_rough * (1.0 - bony_shine_zone * 0.60) + 102.0 * (bony_shine_zone * 0.60)
     base_rough = base_rough * (1.0 - t_zone * 0.90) + 84.0 * (t_zone * 0.90)
     base_rough = base_rough * (1.0 - lip_mask * 0.95) + 58.0 * (lip_mask * 0.95)
     base_rough = base_rough * (1.0 - scalp_mask * 0.85) + 195.0 * (scalp_mask * 0.85)
-    base_rough = np.clip(base_rough - pore_h * 3.0, 52.0, 210.0)
+    base_rough = np.clip(base_rough - pore_h * 3.2, 52.0, 210.0)
 
-    # Cavity Ambient Occlusion into Red channel of ORM (nostrils, eyes, ears, navel, clavicle hollow, inner folds)
+    # Cavity Ambient Occlusion into Red channel of ORM (nostrils, eyes, ears, navel, clavicle, underbust & glute fold)
     ao_nostril = np.exp(-0.5 * ((absx - 0.008) / 0.006) ** 2) * np.exp(-0.5 * ((py - 1.514) / 0.005) ** 2) * smoothstep(0.085, 0.105, pz) * 0.45
     ao_eye_socket = np.exp(-0.5 * ((absx - 0.028) / 0.014) ** 2) * np.exp(-0.5 * ((py - 1.552) / 0.009) ** 2) * smoothstep(0.065, 0.088, pz) * 0.30
     ao_navel = np.exp(-0.5 * (absx / 0.011) ** 2) * np.exp(-0.5 * ((py - 1.036) / 0.012) ** 2) * smoothstep(0.06, 0.10, pz) * 0.42
     ao_clavicle = np.exp(-0.5 * ((absx - 0.045) / 0.032) ** 2) * np.exp(-0.5 * ((py - 1.356) / 0.010) ** 2) * smoothstep(0.03, 0.075, pz) * 0.24
-    ao_val = np.clip(1.0 - (ao_nostril + ao_eye_socket + ao_navel + ao_clavicle), 0.38, 1.0) * 255.0
+    ao_underbust = np.exp(-0.5 * ((py - 1.148) / 0.012) ** 2) * (1.0 - smoothstep(0.08, 0.14, absx)) * smoothstep(0.06, 0.12, pz) * 0.22
+    ao_glute_fold = np.exp(-0.5 * ((py - 0.762) / 0.014) ** 2) * (1.0 - smoothstep(0.09, 0.16, absx)) * smoothstep(-0.02, -0.09, pz) * 0.26
+    ao_val = np.clip(1.0 - (ao_nostril + ao_eye_socket + ao_navel + ao_clavicle + ao_underbust + ao_glute_fold), 0.36, 1.0) * 255.0
 
-    rough_blend = np.clip(skin_zone.astype(np.float32) * 0.86 + scalp_mask * 0.85, 0.0, 1.0)
+    rough_blend = np.clip(skin_zone.astype(np.float32) * 0.88 + scalp_mask * 0.85, 0.0, 1.0)
     mr[:, :, 0] = ao_val * mask.astype(np.float32) + 255.0 * (1.0 - mask.astype(np.float32))
     mr[:, :, 1] = mr[:, :, 1] * (1.0 - rough_blend) + base_rough * rough_blend
     mr[:, :, 2] = 0.0

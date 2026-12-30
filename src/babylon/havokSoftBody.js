@@ -52,15 +52,55 @@ const COLLIDER_SPECS = [
   { name: "forearmR", boneA: "mixamorigRightForeArm", boneB: "mixamorigRightHand", radius: 0.042 },
 ];
 
+// Full-body subcutaneous adipose & soft-tissue spring nodes (15 independent anatomical zones)
 const SOFT_NODE_SPECS = [
-  { id: "bustL", bone: "mixamorigSpine2", localOffset: [0.088, 0.015, 0.135], mass: 0.44, baseStiffness: 165, baseDamping: 11.5 },
-  { id: "bustR", bone: "mixamorigSpine2", localOffset: [-0.088, 0.015, 0.135], mass: 0.44, baseStiffness: 165, baseDamping: 11.5 },
-  { id: "gluteL", bone: "mixamorigHips", localOffset: [0.088, -0.075, -0.105], mass: 0.68, baseStiffness: 140, baseDamping: 10.5 },
-  { id: "gluteR", bone: "mixamorigHips", localOffset: [-0.088, -0.075, -0.105], mass: 0.68, baseStiffness: 140, baseDamping: 10.5 },
-  { id: "thighL", bone: "mixamorigLeftUpLeg", localOffset: [0.01, -0.18, 0.02], mass: 0.62, baseStiffness: 155, baseDamping: 11.0 },
-  { id: "thighR", bone: "mixamorigRightUpLeg", localOffset: [-0.01, -0.18, 0.02], mass: 0.62, baseStiffness: 155, baseDamping: 11.0 },
-  { id: "core", bone: "mixamorigSpine", localOffset: [0.0, 0.03, 0.085], mass: 0.36, baseStiffness: 190, baseDamping: 12.5 },
+  { id: "bustL", bone: "mixamorigSpine2", localOffset: [0.086, 0.012, 0.132], mass: 0.46, baseStiffness: 118, baseDamping: 4.8, compliance: 0.98 },
+  { id: "bustR", bone: "mixamorigSpine2", localOffset: [-0.086, 0.012, 0.132], mass: 0.46, baseStiffness: 118, baseDamping: 4.8, compliance: 0.98 },
+  { id: "gluteL", bone: "mixamorigHips", localOffset: [0.088, -0.075, -0.108], mass: 0.72, baseStiffness: 108, baseDamping: 4.5, compliance: 0.98 },
+  { id: "gluteR", bone: "mixamorigHips", localOffset: [-0.088, -0.075, -0.108], mass: 0.72, baseStiffness: 108, baseDamping: 4.5, compliance: 0.98 },
+  { id: "thighL", bone: "mixamorigLeftUpLeg", localOffset: [0.015, -0.18, 0.02], mass: 0.64, baseStiffness: 130, baseDamping: 5.2, compliance: 0.90 },
+  { id: "thighR", bone: "mixamorigRightUpLeg", localOffset: [-0.015, -0.18, 0.02], mass: 0.64, baseStiffness: 130, baseDamping: 5.2, compliance: 0.90 },
+  { id: "hipL", bone: "mixamorigHips", localOffset: [0.165, -0.025, 0.005], mass: 0.48, baseStiffness: 142, baseDamping: 5.5, compliance: 0.82 },
+  { id: "hipR", bone: "mixamorigHips", localOffset: [-0.165, -0.025, 0.005], mass: 0.48, baseStiffness: 142, baseDamping: 5.5, compliance: 0.82 },
+  { id: "abdomen", bone: "mixamorigSpine", localOffset: [0.0, 0.025, 0.095], mass: 0.38, baseStiffness: 165, baseDamping: 6.2, compliance: 0.72 },
+  { id: "tricepL", bone: "mixamorigLeftArm", localOffset: [0.055, -0.08, -0.028], mass: 0.28, baseStiffness: 182, baseDamping: 6.8, compliance: 0.64 },
+  { id: "tricepR", bone: "mixamorigRightArm", localOffset: [-0.055, -0.08, -0.028], mass: 0.28, baseStiffness: 182, baseDamping: 6.8, compliance: 0.64 },
+  { id: "calfL", bone: "mixamorigLeftLeg", localOffset: [0.01, -0.16, -0.035], mass: 0.34, baseStiffness: 195, baseDamping: 7.2, compliance: 0.56 },
+  { id: "calfR", bone: "mixamorigRightLeg", localOffset: [-0.01, -0.16, -0.035], mass: 0.34, baseStiffness: 195, baseDamping: 7.2, compliance: 0.56 },
+  { id: "cheekL", bone: "mixamorigHead", localOffset: [0.045, 0.055, 0.075], mass: 0.14, baseStiffness: 205, baseDamping: 7.5, compliance: 0.65 },
+  { id: "cheekR", bone: "mixamorigHead", localOffset: [-0.045, 0.055, 0.075], mass: 0.14, baseStiffness: 205, baseDamping: 7.5, compliance: 0.65 },
 ];
+
+/**
+ * Evaluates anatomical subcutaneous fat softness (0.10 bony -> 1.00 thick adipose)
+ * continuously across Nila's entire body coordinates.
+ */
+export function estimateRegionalCompliance(worldPt) {
+  const x = Math.abs(worldPt.x);
+  const y = worldPt.y;
+  const z = worldPt.z;
+  const gBand = (v, c, s) => Math.exp(-0.5 * ((v - c) / s) ** 2);
+
+  const bust = gBand(y, 1.195, 0.058) * gBand(x, 0.085, 0.056) * (z > 0.04 ? 1 : 0.25) * 0.96;
+  const glutes = gBand(y, 0.835, 0.078) * gBand(x, 0.088, 0.075) * (z < 0.0 ? 1 : 0.3) * 0.98;
+  const hips = gBand(y, 0.865, 0.070) * gBand(x, 0.165, 0.055) * 0.86;
+  const thighs = gBand(y, 0.665, 0.115) * (x < 0.20 ? 1 : 0.2) * 0.90;
+  const belly = gBand(y, 0.995, 0.075) * (x < 0.14 ? 1 : 0.3) * (z > 0.02 ? 0.78 : 0.45);
+  const triceps = gBand(y, 1.22, 0.085) * gBand(x, 0.22, 0.075) * 0.66;
+  const calves = gBand(y, 0.32, 0.085) * (z < 0.02 ? 0.60 : 0.20);
+  const cheeks = gBand(y, 1.515, 0.035) * gBand(x, 0.042, 0.028) * (z > 0.03 ? 0.68 : 0.2);
+
+  // Stiff bony zones (shins, patella, clavicles, sternum, forehead, skull, hands/feet)
+  const boneStiff = Math.max(
+    gBand(y, 1.585, 0.042) * gBand(x, 0, 0.055) * 0.80, // forehead/brow
+    gBand(y, 1.355, 0.025) * (x < 0.13 ? 0.78 : 0.2),   // clavicle ridge
+    gBand(y, 0.468, 0.035) * (z > 0.02 ? 0.82 : 0.2),   // kneecap
+    gBand(y, 0.28, 0.12) * (z > 0.025 ? 0.85 : 0.15)    // anterior shin bone
+  );
+
+  const soft = Math.max(0.24, bust, glutes, hips, thighs, belly, triceps, calves, cheeks);
+  return Math.max(0.12, Math.min(1.0, soft * (1.0 - boneStiff * 0.78)));
+}
 
 export class HavokBiomechPhysics {
   constructor(scene, biomechCtrl, uniformState) {
@@ -74,30 +114,55 @@ export class HavokBiomechPhysics {
     this.softNodes = [];
     this.colliderCapsules = [];
 
-    this.softnessFactor = 1.0; // Controlled by UI Soft-Tissue slider
+    this.softnessFactor = 1.0;
+    this.touchRadius = 0.125;
+    this.jiggleDamping = 0.85; // 0.3 very bouncy -> 1.6 firmer
+    this.gestureMode = "pull";
+
     this.telemetry = {
-      bustZ: 0,
-      bustY: 0,
-      gluteY: 0,
+      bustLY: 0,
+      bustLZ: 0,
+      bustRY: 0,
+      bustRZ: 0,
+      gluteLY: 0,
+      gluteRY: 0,
       thighSway: 0,
+      abdomenY: 0,
+      hipL: 0,
+      hipR: 0,
+      tricep: 0,
+      cheek: 0,
       touchForce: 0,
+      touchCompliance: 0.9,
+      touchZoneLabel: "Rest",
+      gestureMode: "pull",
+      bounceHz: 2.08,
+      activeWaves: 0,
+      boinkCount: 0,
       softNodesCount: 0,
       colliderCount: 0,
     };
 
-    // Spring state for localized touch indentation & pull rebound
-    this._touchActive = false;
-    this._touchMode = "poke"; // "poke" | "pull"
-    this._touchTargetDepth = 0;
-    this._touchDepth = 0;
-    this._touchDepthVel = 0;
-    this._touchPos = new Vector3(0, 1.15, 0.18);
-    this._touchNormal = new Vector3(0, 0, 1);
-    this._touchPull = new Vector3(0, 0, 0);
-    this._touchPullTarget = new Vector3(0, 0, 0);
-    this._touchPullVel = new Vector3(0, 0, 0);
-    this._touchLastClient = null;
-    this._touchRadius = 0.105;
+    // 4-slot independent underdamped 3D spring wave bank (Booboink-style multi-zone grab & boink)
+    this._waves = Array.from({ length: 4 }, (_, i) => ({
+      id: i,
+      active: false,
+      anchor: new Vector3(0, 1.15, 0.18),
+      normal: new Vector3(0, 0, 1),
+      radius: 0.125,
+      compliance: 0.9,
+      targetDisp: new Vector3(),
+      disp: new Vector3(),
+      vel: new Vector3(),
+      pressTarget: 0,
+      press: 0,
+      pressVel: 0,
+      energy: 0,
+    }));
+    this._mark = { pos: new Vector3(0, 1.15, 0.25), radius: 0.08, alpha: 0 };
+    this._nextSlot = 0;
+    this._activeWave = null;
+    this._lastClient = null;
   }
 
   async init() {
@@ -110,7 +175,6 @@ export class HavokBiomechPhysics {
       throw new Error("Babylon scene.enablePhysics(HavokPlugin) returned false");
     }
 
-    // Ground plane collider so physics inspector shows ground reference
     const floorNode = new TransformNode("HavokFloorNode", this.scene);
     floorNode.position.set(0, -0.05, 0);
     const floorBody = new PhysicsBody(floorNode, PhysicsMotionType.STATIC, false, this.scene);
@@ -166,7 +230,6 @@ export class HavokBiomechPhysics {
       const body = new PhysicsBody(colNode, PhysicsMotionType.ANIMATED, false, this.scene);
       body.setPrestepType(PhysicsPrestepType.TELEPORT);
 
-      // Local capsule along local Y
       const half = Math.max(0.015, len * 0.44);
       const shape = new PhysicsShapeCapsule(
         new Vector3(0, -half, 0),
@@ -175,14 +238,13 @@ export class HavokBiomechPhysics {
         this.scene
       );
       shape.filterMembershipMask = 1;
-      shape.filterCollideMask = 2; // Keep colliders out of self-fighting; cloth & floor use mask
+      shape.filterCollideMask = 2;
       body.shape = shape;
 
-      // Orient collider node from +Y toward segment dir
       const qInit = fromUnitVectorsToRef(Vector3.Up(), dir, new Quaternion());
       colNode.rotationQuaternion = qInit;
 
-      const entry = {
+      this.boneBodies.push({
         spec,
         tnA,
         tnB: spec.boneB ? this.ctrl.tnByName.get(spec.boneB) : null,
@@ -193,8 +255,7 @@ export class HavokBiomechPhysics {
         radius: spec.radius,
         restDeltaLocalA: spec.offsetA ? new Vector3(...spec.offsetA) : Vector3.Zero(),
         restDeltaLocalB: spec.offsetB ? new Vector3(...spec.offsetB) : new Vector3(0, 0.14, 0),
-      };
-      this.boneBodies.push(entry);
+      });
       this.colliderCapsules.push({
         name: spec.name,
         pA: pA.clone(),
@@ -213,31 +274,28 @@ export class HavokBiomechPhysics {
       const restBonePos = this.ctrl.restWorldPos.get(spec.bone) || parentTn.absolutePosition.clone();
       const targetWorldPos = restBonePos.add(new Vector3(...spec.localOffset));
 
-      // Kinematic anchor body following exact bone world transform
       const anchorNode = new TransformNode(`Anchor_${spec.id}`, this.scene);
       anchorNode.position.copyFrom(targetWorldPos);
       anchorNode.rotationQuaternion = Quaternion.Identity();
       const anchorBody = new PhysicsBody(anchorNode, PhysicsMotionType.ANIMATED, false, this.scene);
       anchorBody.setPrestepType(PhysicsPrestepType.TELEPORT);
-      const anchorShape = new PhysicsShapeSphere(Vector3.Zero(), 0.015, this.scene);
+      const anchorShape = new PhysicsShapeSphere(Vector3.Zero(), 0.014, this.scene);
       anchorShape.filterMembershipMask = 8;
       anchorShape.filterCollideMask = 0;
       anchorBody.shape = anchorShape;
 
-      // Dynamic Havok mass attached by 6DoF spring constraint
       const dynNode = new TransformNode(`SoftTissue_${spec.id}`, this.scene);
       dynNode.position.copyFrom(targetWorldPos);
       dynNode.rotationQuaternion = Quaternion.Identity();
       const dynBody = new PhysicsBody(dynNode, PhysicsMotionType.DYNAMIC, false, this.scene);
-      const dynShape = new PhysicsShapeSphere(Vector3.Zero(), 0.042, this.scene);
+      const dynShape = new PhysicsShapeSphere(Vector3.Zero(), 0.038, this.scene);
       dynShape.filterMembershipMask = 4;
       dynShape.filterCollideMask = 0;
       dynBody.shape = dynShape;
       dynBody.setMassProperties({ mass: spec.mass });
-      dynBody.setLinearDamping(3.4);
-      dynBody.setAngularDamping(8.0);
+      dynBody.setLinearDamping(1.9);
+      dynBody.setAngularDamping(6.0);
 
-      // Compute bone-local offset matching world offset at rest pose
       const boneInv = parentTn.getWorldMatrix().clone().invert();
       const localAnchorOffset = Vector3.TransformCoordinates(targetWorldPos, boneInv);
 
@@ -252,9 +310,9 @@ export class HavokBiomechPhysics {
           collision: false,
         },
         [
-          { axis: PhysicsConstraintAxis.LINEAR_X, minLimit: -0.026, maxLimit: 0.026, stiffness: spec.baseStiffness, damping: spec.baseDamping },
-          { axis: PhysicsConstraintAxis.LINEAR_Y, minLimit: -0.032, maxLimit: 0.032, stiffness: spec.baseStiffness * 1.05, damping: spec.baseDamping },
-          { axis: PhysicsConstraintAxis.LINEAR_Z, minLimit: -0.032, maxLimit: 0.032, stiffness: spec.baseStiffness * 0.96, damping: spec.baseDamping },
+          { axis: PhysicsConstraintAxis.LINEAR_X, minLimit: -0.036, maxLimit: 0.036, stiffness: spec.baseStiffness, damping: spec.baseDamping },
+          { axis: PhysicsConstraintAxis.LINEAR_Y, minLimit: -0.042, maxLimit: 0.042, stiffness: spec.baseStiffness * 1.04, damping: spec.baseDamping },
+          { axis: PhysicsConstraintAxis.LINEAR_Z, minLimit: -0.042, maxLimit: 0.042, stiffness: spec.baseStiffness * 0.96, damping: spec.baseDamping },
           { axis: PhysicsConstraintAxis.ANGULAR_X, minLimit: 0, maxLimit: 0 },
           { axis: PhysicsConstraintAxis.ANGULAR_Y, minLimit: 0, maxLimit: 0 },
           { axis: PhysicsConstraintAxis.ANGULAR_Z, minLimit: 0, maxLimit: 0 },
@@ -283,90 +341,253 @@ export class HavokBiomechPhysics {
   }
 
   setSoftness(factor) {
-    this.softnessFactor = Math.max(0.25, Math.min(2.0, factor));
-    this.uniformState.elasticity = this.softnessFactor;
+    this.softnessFactor = Math.max(0.25, Math.min(2.2, factor));
+    this.uniformState.optics.w = this.softnessFactor;
+  }
+
+  setJiggleDamping(dampingFactor) {
+    this.jiggleDamping = Math.max(0.25, Math.min(1.8, dampingFactor));
+  }
+
+  setTouchRadius(rad) {
+    this.touchRadius = Math.max(0.06, Math.min(0.24, rad));
+  }
+
+  setGestureMode(mode) {
+    const valid = ["pull", "finger", "palm", "pinch", "slap"];
+    this.gestureMode = valid.includes(mode) ? mode : "pull";
+    this.telemetry.gestureMode = this.gestureMode;
+  }
+
+  triggerHop() {
+    this.telemetry.boinkCount++;
+    if (this.ready) {
+      for (const sn of this.softNodes) {
+        const weight = 0.65 + (sn.spec.compliance || 0.7) * 0.9;
+        sn.dynBody.applyImpulse(new Vector3(0, -1.65 * weight * this.softnessFactor, 0.42 * weight), sn.dynNode.position);
+      }
+    }
+    const anchors = [
+      { pos: [0.085, 1.19, 0.14], c: 0.96 },
+      { pos: [-0.085, 1.19, 0.14], c: 0.96 },
+      { pos: [0.088, 0.835, -0.11], c: 0.98 },
+      { pos: [-0.088, 0.835, -0.11], c: 0.98 },
+    ];
+    for (let i = 0; i < 4; i++) {
+      const s = this._waves[i];
+      const a = anchors[i];
+      s.active = false;
+      s.anchor.set(a.pos[0], a.pos[1], a.pos[2]);
+      s.normal.set(0, 0, i < 2 ? 1 : -1);
+      s.compliance = a.c;
+      s.radius = this.touchRadius * 1.45;
+      s.targetDisp.set(0, 0, 0);
+      s.vel.set(0, -0.36 * a.c * this.softnessFactor, (i < 2 ? 0.16 : -0.16) * this.softnessFactor);
+      s.pressTarget = 0;
+      s.pressVel = -0.18 * this.softnessFactor;
+      s.energy = 1.0;
+    }
+  }
+
+  triggerShake() {
+    this.telemetry.boinkCount++;
+    if (this.ready) {
+      for (let i = 0; i < this.softNodes.length; i++) {
+        const sn = this.softNodes[i];
+        const dir = sn.spec.id.endsWith("L") ? 1 : sn.spec.id.endsWith("R") ? -1 : (i % 2 === 0 ? 1 : -1);
+        const w = 0.7 + (sn.spec.compliance || 0.7) * 0.85;
+        sn.dynBody.applyImpulse(new Vector3(dir * 1.45 * w * this.softnessFactor, 0.25, 0.35 * dir), sn.dynNode.position);
+      }
+    }
+    const anchors = [
+      { pos: [0.085, 1.19, 0.14], vx: 0.42 },
+      { pos: [-0.085, 1.19, 0.14], vx: 0.42 },
+      { pos: [0.105, 0.67, 0.08], vx: -0.38 },
+      { pos: [-0.105, 0.67, 0.08], vx: -0.38 },
+    ];
+    for (let i = 0; i < 4; i++) {
+      const s = this._waves[i];
+      s.active = false;
+      s.anchor.set(anchors[i].pos[0], anchors[i].pos[1], anchors[i].pos[2]);
+      s.normal.set(0, 0, 1);
+      s.compliance = 0.94;
+      s.radius = this.touchRadius * 1.5;
+      s.targetDisp.set(0, 0, 0);
+      s.vel.set(anchors[i].vx * this.softnessFactor, -0.14, 0.18 * (i % 2 === 0 ? 1 : -1));
+      s.pressTarget = 0;
+      s.pressVel = 0.16 * this.softnessFactor;
+      s.energy = 1.0;
+    }
+  }
+
+  _describeZone(pt) {
+    const x = pt.x;
+    const y = pt.y;
+    const z = pt.z;
+    if (y > 1.44 && z > 0.02) return Math.abs(x) > 0.025 ? "Cheek Adipose" : "Jaw / Forehead";
+    if (y > 1.13 && y < 1.29 && z > 0.05 && Math.abs(x) < 0.16) return x >= 0 ? "Left Bust Tissue" : "Right Bust Tissue";
+    if (y > 0.93 && y <= 1.13 && Math.abs(x) < 0.15) return "Abdomen / Core";
+    if (y >= 0.76 && y <= 0.93 && z < -0.02 && Math.abs(x) < 0.16) return x >= 0 ? "Left Glute Cushion" : "Right Glute Cushion";
+    if (y >= 0.78 && y <= 0.94 && Math.abs(x) >= 0.14) return "Hip / Iliac Flank";
+    if (y >= 0.50 && y < 0.78 && Math.abs(x) < 0.21) return x >= 0 ? "Left Thigh Adipose" : "Right Thigh Adipose";
+    if (Math.abs(x) >= 0.19 && y > 1.0) return "Upper Arm / Tricep";
+    if (y < 0.45 && z < 0.01) return "Calf Gastrocnemius";
+    if (y < 0.48 && z >= 0.01) return "Patella / Shin (Firm Bone)";
+    return "Dermal Soft Tissue";
   }
 
   startTouch(pickInfo, pointerEvent) {
     if (!pickInfo?.hit || !pickInfo.pickedPoint) return false;
     const hitPoint = pickInfo.pickedPoint;
-    const n = pickInfo.getNormal(true, true) || new Vector3(0, 0, 1);
-    this._touchActive = true;
-    this._touchMode = pointerEvent?.shiftKey || pointerEvent?.button === 2 ? "pull" : "poke";
-    this._touchPos.copyFrom(hitPoint);
-    this._touchNormal.copyFrom(n).normalize();
-    this._touchTargetDepth = this._touchMode === "pull" ? 0.017 : -0.016;
-    this._touchPullTarget.set(0, 0, 0);
-    this._touchLastClient = pointerEvent ? { x: pointerEvent.clientX, y: pointerEvent.clientY } : null;
+    const n = (pickInfo.getNormal(true, true) || new Vector3(0, 0, 1)).normalize();
 
-    // Physical Havok impulse onto nearest soft tissue spring node
+    const compliance = estimateRegionalCompliance(hitPoint);
+    const slot = this._waves[this._nextSlot];
+    this._nextSlot = (this._nextSlot + 1) % this._waves.length;
+
+    const shiftPinch = Boolean(pointerEvent?.shiftKey || pointerEvent?.button === 2);
+    const mode = shiftPinch ? "pinch" : this.gestureMode;
+
+    slot.anchor.copyFrom(hitPoint);
+    slot.normal.copyFrom(n);
+    slot.compliance = compliance;
+    slot.targetDisp.set(0, 0, 0);
+    slot.disp.set(0, 0, 0);
+    slot.vel.set(0, 0, 0);
+    slot.press = 0;
+    slot.pressVel = 0;
+    slot.energy = 1.0;
+
+    if (mode === "finger") {
+      slot.active = true;
+      slot.radius = this.touchRadius * (0.52 + 0.35 * compliance);
+      slot.pressTarget = -0.024 * compliance * this.softnessFactor;
+      slot.pressVel = -0.18 * compliance * this.softnessFactor;
+    } else if (mode === "palm") {
+      slot.active = true;
+      slot.radius = this.touchRadius * (1.35 + 0.72 * compliance);
+      slot.pressTarget = -0.020 * compliance * this.softnessFactor;
+      slot.pressVel = -0.22 * compliance * this.softnessFactor;
+    } else if (mode === "pinch") {
+      slot.active = true;
+      slot.radius = this.touchRadius * (0.62 + 0.42 * compliance);
+      slot.pressTarget = 0.021 * compliance * this.softnessFactor;
+      this._mark.pos.copyFrom(hitPoint);
+      this._mark.radius = slot.radius * 0.75;
+      this._mark.alpha = Math.min(1, 0.72 * compliance);
+    } else if (mode === "slap") {
+      slot.active = false;
+      slot.radius = this.touchRadius * (1.05 + 0.55 * compliance);
+      slot.pressTarget = 0;
+      slot.pressVel = -0.46 * compliance * this.softnessFactor;
+      slot.vel.copyFrom(n.scale(-0.34 * compliance * this.softnessFactor));
+      slot.vel.y -= 0.14 * compliance * this.softnessFactor;
+      this._mark.pos.copyFrom(hitPoint);
+      this._mark.radius = slot.radius * 0.92;
+      this._mark.alpha = Math.min(1.0, 0.95 * (0.35 + 0.65 * compliance));
+    } else {
+      // Pull / Grab default
+      slot.active = true;
+      slot.radius = this.touchRadius * (0.68 + 0.56 * compliance);
+      slot.pressTarget = -0.017 * compliance * this.softnessFactor;
+    }
+
+    this._activeWave = slot.active ? slot : null;
+    this._lastClient = pointerEvent ? { x: pointerEvent.clientX, y: pointerEvent.clientY } : null;
+
+    this.telemetry.touchCompliance = compliance;
+    this.telemetry.touchZoneLabel = this._describeZone(hitPoint);
+    this.telemetry.boinkCount++;
+
+    // Physical Havok impulse onto nearest dynamic soft-body spring nodes
     if (this.ready && this.softNodes.length) {
-      let closest = null;
-      let minDist = Infinity;
+      const sign = mode === "pinch" ? 1.0 : mode === "slap" ? -2.2 : -1.0;
+      const reach = mode === "palm" ? 0.42 : 0.28;
       for (const sn of this.softNodes) {
         const d = Vector3.Distance(sn.dynNode.position, hitPoint);
-        if (d < minDist) {
-          minDist = d;
-          closest = sn;
+        if (d < reach) {
+          const w = 1.0 - d / reach;
+          const imp = n.scale(sign * 1.75 * w * compliance * this.softnessFactor);
+          sn.dynBody.applyImpulse(imp, sn.dynNode.position);
         }
-      }
-      if (closest && minDist < 0.34) {
-        const sign = this._touchMode === "pull" ? 1.0 : -1.0;
-        const imp = this._touchNormal.scale(sign * 1.45 * this.softnessFactor);
-        closest.dynBody.applyImpulse(imp, closest.dynNode.position);
       }
     }
     return true;
   }
 
-  moveTouch(pickInfo, pointerEvent) {
-    if (!this._touchActive) return;
-    if (pickInfo?.hit && pickInfo.pickedPoint) {
-      this._touchPos.copyFrom(pickInfo.pickedPoint);
-      const n = pickInfo.getNormal(true, true);
-      if (n) this._touchNormal.copyFrom(n).normalize();
-    }
-    if (pointerEvent && this._touchLastClient) {
-      const dx = (pointerEvent.clientX - this._touchLastClient.x) * 0.00018;
-      const dy = -(pointerEvent.clientY - this._touchLastClient.y) * 0.00018;
-      this._touchPullTarget.x = Math.max(-0.022, Math.min(0.022, this._touchPullTarget.x + dx));
-      this._touchPullTarget.y = Math.max(-0.022, Math.min(0.022, this._touchPullTarget.y + dy));
-      this._touchLastClient = { x: pointerEvent.clientX, y: pointerEvent.clientY };
+  moveTouch(pickInfo, pointerEvent, camera) {
+    const slot = this._activeWave;
+    if (!slot || !slot.active) return;
 
+    if (pointerEvent && this._lastClient) {
+      const dxPx = pointerEvent.clientX - this._lastClient.x;
+      const dyPx = pointerEvent.clientY - this._lastClient.y;
+      this._lastClient = { x: pointerEvent.clientX, y: pointerEvent.clientY };
+
+      // Project screen drag into true 3D camera-plane pull vector (Booboink direct mesh grab feel)
+      const invView = this.scene.getViewMatrix().clone().invert();
+      const camRight = Vector3.TransformNormal(Vector3.Right(), invView).normalize();
+      const camUp = Vector3.TransformNormal(Vector3.Up(), invView).normalize();
+      const camScale = (camera?.radius || 2.5) * 0.00058 * (0.45 + 0.85 * slot.compliance) * this.softnessFactor;
+
+      const deltaWorld = camRight.scale(dxPx * camScale).add(camUp.scale(-dyPx * camScale));
+      slot.targetDisp.addInPlace(deltaWorld);
+
+      // Soft hyperbolic elastic cap prevents unnatural polygon tearing
+      const maxStretch = 0.072 * (0.35 + 0.85 * slot.compliance) * this.softnessFactor;
+      const len = slot.targetDisp.length();
+      if (len > maxStretch) {
+        slot.targetDisp.scaleInPlace(maxStretch / len);
+      }
+      slot.energy = 1.0;
+
+      // Apply continuous Havok spring traction to matching body regions
       if (this.ready) {
         for (const sn of this.softNodes) {
-          const d = Vector3.Distance(sn.dynNode.position, this._touchPos);
-          if (d < 0.25) {
-            sn.dynBody.applyImpulse(
-              new Vector3(dx * 5.0, dy * 5.0, 0).scale(this.softnessFactor),
-              sn.dynNode.position
-            );
+          const d = Vector3.Distance(sn.dynNode.position, slot.anchor);
+          if (d < 0.28) {
+            const w = 1.0 - d / 0.28;
+            sn.dynBody.applyImpulse(deltaWorld.scale(48.0 * w), sn.dynNode.position);
           }
         }
       }
+    } else if (pickInfo?.hit && pickInfo.pickedPoint) {
+      slot.anchor.copyFrom(pickInfo.pickedPoint);
     }
   }
 
   endTouch() {
-    this._touchActive = false;
-    this._touchTargetDepth = 0;
-    this._touchPullTarget.set(0, 0, 0);
-    this._touchLastClient = null;
+    const slot = this._activeWave;
+    if (slot) {
+      // Transfer elastic spring release kick so released tissue genuinely boinks/oscillates
+      slot.vel.addInPlace(slot.targetDisp.subtract(slot.disp).scale(16.0));
+      slot.vel.addInPlace(slot.disp.scale(-6.0));
+      slot.active = false;
+      slot.targetDisp.set(0, 0, 0);
+      slot.pressTarget = 0;
+
+      if (this.ready) {
+        for (const sn of this.softNodes) {
+          const d = Vector3.Distance(sn.dynNode.position, slot.anchor);
+          if (d < 0.30) {
+            const w = 1.0 - d / 0.30;
+            sn.dynBody.applyImpulse(slot.disp.scale(-28.0 * w * this.softnessFactor), sn.dynNode.position);
+          }
+        }
+      }
+    }
+    this._activeWave = null;
+    this._lastClient = null;
   }
 
-  /**
-   * Syncs skeleton colliders, steps Havok soft-body spring nodes, and returns real physics telemetry
-   * for NilaSkinBiomechPlugin shader & muscle controller.
-   */
   step(dt) {
-    const safeDt = Math.min(0.04, Math.max(0.001, dt));
+    const safeDt = Math.min(0.035, Math.max(0.001, dt));
     const qTmp = Quaternion.Identity();
-    const rotMatTmp = new Vector3();
 
-    // 1. Update kinematic skeleton capsules (real Havok collider shapes + cloth solver array)
+    // 1. Update kinematic skeleton capsules
     for (let i = 0; i < this.boneBodies.length; i++) {
       const entry = this.boneBodies[i];
-      const { tnA, tnB, colNode, body, spec } = entry;
+      const { tnA, tnB, colNode, body } = entry;
       tnA.computeWorldMatrix(false);
       let pA;
       let pB;
@@ -398,27 +619,21 @@ export class HavokBiomechPhysics {
       if (!colNode.rotationQuaternion) colNode.rotationQuaternion = new Quaternion();
       colNode.rotationQuaternion.copyFrom(qTmp);
       body.setTargetTransform(mid, qTmp);
-      void rotMatTmp;
-      void spec;
     }
 
-    // 2. Update anchor bodies & sample dynamic Havok soft-tissue spring displacements
-    let bustY = 0;
-    let bustZ = 0;
-    let gluteY = 0;
-    let thighX = 0;
-    let bustCount = 0;
-    let gluteCount = 0;
+    // 2. Sample ALL 15 dynamic Havok 6DoF soft-tissue spring displacements cleanly
+    let bustLY = 0, bustLZ = 0, bustRY = 0, bustRZ = 0;
+    let gluteLY = 0, gluteRY = 0, thighSway = 0, abdomenY = 0;
+    let hipL = 0, hipR = 0, tricep = 0, cheek = 0;
 
     if (this.ready) {
-      const braSupport = this.ctrl.garmentType === "skinfit" || this.ctrl.garmentType === "bra_leggings" ? 1.45 : 0.92;
-      const gain = (0.65 * this.softnessFactor) / braSupport;
+      const braHold = this.ctrl.garmentType === "skinfit" || this.ctrl.garmentType === "bra_leggings" ? 1.38 : 0.88;
+      const gain = (0.85 * this.softnessFactor) / braHold;
+      const clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
 
       for (const sn of this.softNodes) {
         sn.parentTn.computeWorldMatrix(false);
         const targetAnchor = Vector3.TransformCoordinates(sn.localAnchorOffset, sn.parentTn.getWorldMatrix());
-
-        // Feed bone acceleration/velocity as inertial counter-lag
         sn.anchorNode.position.copyFrom(targetAnchor);
         sn.anchorBody.setTargetTransform(targetAnchor, Quaternion.Identity());
 
@@ -426,67 +641,115 @@ export class HavokBiomechPhysics {
         sn.relDisplacement.copyFrom(diff);
         sn.lastAnchorPos.copyFrom(targetAnchor);
 
-        const clampAxis = (v, lim) => Math.max(-lim, Math.min(lim, v));
-        if (sn.spec.id.startsWith("bust")) {
-          bustY += clampAxis(diff.y * 1.45 * gain, 0.022);
-          bustZ += clampAxis(diff.z * 1.25 * gain, 0.018);
-          bustCount++;
-        } else if (sn.spec.id.startsWith("glute")) {
-          gluteY += clampAxis(diff.y * 1.35 * this.softnessFactor, 0.024);
-          gluteCount++;
-        } else if (sn.spec.id.startsWith("thigh")) {
-          thighX += clampAxis(diff.x * 1.2 * this.softnessFactor, 0.020);
+        const id = sn.spec.id;
+        if (id === "bustL") {
+          bustLY = clamp(diff.y * 1.65 * gain, 0.028);
+          bustLZ = clamp(diff.z * 1.45 * gain, 0.024);
+        } else if (id === "bustR") {
+          bustRY = clamp(diff.y * 1.65 * gain, 0.028);
+          bustRZ = clamp(diff.z * 1.45 * gain, 0.024);
+        } else if (id === "gluteL") {
+          gluteLY = clamp(diff.y * 1.55 * this.softnessFactor, 0.028);
+        } else if (id === "gluteR") {
+          gluteRY = clamp(diff.y * 1.55 * this.softnessFactor, 0.028);
+        } else if (id === "thighL" || id === "thighR") {
+          thighSway += clamp(diff.x * 1.2 * this.softnessFactor, 0.024) * 0.5;
+        } else if (id === "abdomen") {
+          abdomenY = clamp(diff.y * 1.35 * this.softnessFactor, 0.018);
+        } else if (id === "hipL") {
+          hipL = clamp(diff.x * 1.45 * this.softnessFactor, 0.020);
+        } else if (id === "hipR") {
+          hipR = clamp(diff.x * 1.45 * this.softnessFactor, 0.020);
+        } else if (id === "tricepL" || id === "tricepR") {
+          tricep += clamp(diff.y * 1.2 * this.softnessFactor, 0.016) * 0.5;
+        } else if (id === "cheekL" || id === "cheekR") {
+          cheek += clamp(diff.y * 1.1 * this.softnessFactor, 0.010) * 0.5;
         }
       }
     }
 
-    this.telemetry.bustY = bustCount ? bustY / bustCount : 0;
-    this.telemetry.bustZ = bustCount ? bustZ / bustCount : 0;
-    this.telemetry.gluteY = gluteCount ? gluteY / gluteCount : 0;
-    this.telemetry.thighSway = thighX * 0.5;
+    this.telemetry.bustLY = bustLY;
+    this.telemetry.bustLZ = bustLZ;
+    this.telemetry.bustRY = bustRY;
+    this.telemetry.bustRZ = bustRZ;
+    this.telemetry.gluteLY = gluteLY;
+    this.telemetry.gluteRY = gluteRY;
+    this.telemetry.thighSway = thighSway;
+    this.telemetry.abdomenY = abdomenY;
+    this.telemetry.hipL = hipL;
+    this.telemetry.hipR = hipR;
+    this.telemetry.tricep = tricep;
+    this.telemetry.cheek = cheek;
 
-    // 3. Visco-elastic damped harmonic touch indentation & rebound oscillator
-    const kTouch = 210 / Math.max(0.5, this.softnessFactor);
-    const cTouch = 16.5;
-    const fDepth = (this._touchTargetDepth - this._touchDepth) * kTouch - this._touchDepthVel * cTouch;
-    this._touchDepthVel += fDepth * safeDt;
-    this._touchDepth += this._touchDepthVel * safeDt;
+    // 3. Integrate 4-slot underdamped harmonic spring-boink waves with sub-stepping for crisp oscillation
+    const subSteps = 3;
+    const h = safeDt / subSteps;
+    let activeWaves = 0;
+    let totalForce = 0;
 
-    const fx = (this._touchPullTarget.x - this._touchPull.x) * kTouch - this._touchPullVel.x * cTouch;
-    const fy = (this._touchPullTarget.y - this._touchPull.y) * kTouch - this._touchPullVel.y * cTouch;
-    const fz = (this._touchPullTarget.z - this._touchPull.z) * kTouch - this._touchPullVel.z * cTouch;
-    this._touchPullVel.set(
-      this._touchPullVel.x + fx * safeDt,
-      this._touchPullVel.y + fy * safeDt,
-      this._touchPullVel.z + fz * safeDt
-    );
-    this._touchPull.set(
-      this._touchPull.x + this._touchPullVel.x * safeDt,
-      this._touchPull.y + this._touchPullVel.y * safeDt,
-      this._touchPull.z + this._touchPullVel.z * safeDt
-    );
+    for (let i = 0; i < this._waves.length; i++) {
+      const w = this._waves[i];
+      // Lower stiffness on high adipose compliance -> heavier, juicier underdamped boink
+      const omega = (w.active ? 26.0 : 21.5) * (1.22 - 0.36 * w.compliance) / Math.sqrt(Math.max(0.5, this.softnessFactor));
+      const k = omega * omega;
+      const zeta = w.active ? 0.62 : 0.145 * this.jiggleDamping;
+      const c = 2.0 * zeta * omega;
 
-    const activeAmp = Math.abs(this._touchDepth) + this._touchPull.length();
-    this.telemetry.touchForce = activeAmp * 100.0;
+      for (let st = 0; st < subSteps; st++) {
+        const ax = (w.targetDisp.x - w.disp.x) * k - w.vel.x * c;
+        const ay = (w.targetDisp.y - w.disp.y) * k - w.vel.y * c;
+        const az = (w.targetDisp.z - w.disp.z) * k - w.vel.z * c;
+        w.vel.x += ax * h;
+        w.vel.y += ay * h;
+        w.vel.z += az * h;
+        w.disp.x += w.vel.x * h;
+        w.disp.y += w.vel.y * h;
+        w.disp.z += w.vel.z * h;
 
-    this.uniformState.touchPos.set(
-      this._touchPos.x,
-      this._touchPos.y,
-      this._touchPos.z,
-      this._touchDepth * this.softnessFactor
-    );
-    this.uniformState.touchDir.set(
-      this._touchNormal.x,
-      this._touchNormal.y,
-      this._touchNormal.z,
-      this._touchRadius
-    );
-    this.uniformState.touchVel.set(
-      this._touchPull.x * this.softnessFactor,
-      this._touchPull.y * this.softnessFactor,
-      this._touchPull.z * this.softnessFactor,
-      this._touchActive || activeAmp > 0.0005 ? 1.0 : 0.0
-    );
+        const ap = (w.pressTarget - w.press) * k - w.pressVel * c;
+        w.pressVel += ap * h;
+        w.press += w.pressVel * h;
+      }
+
+      const mag = w.disp.length() + Math.abs(w.press) + (w.vel.length() + Math.abs(w.pressVel)) * 0.03;
+      w.energy = mag;
+      if (w.active || mag > 0.00025) {
+        activeWaves++;
+        totalForce += (w.disp.length() + Math.abs(w.press)) * 120.0;
+      } else {
+        w.disp.set(0, 0, 0);
+        w.vel.set(0, 0, 0);
+        w.press = 0;
+        w.pressVel = 0;
+      }
+
+      const posU = this.uniformState.wavePos[i];
+      const dispU = this.uniformState.waveDisp[i];
+      posU.set(w.anchor.x, w.anchor.y, w.anchor.z, w.active || mag > 0.00025 ? w.radius : 0.0);
+      dispU.set(w.disp.x, w.disp.y, w.disp.z, w.press);
+    }
+
+    // 4. Decay fading pinch/slap dermal mark & push regional Havok inertial displacements
+    if (this._mark.alpha > 0.002) {
+      this._mark.alpha = Math.max(0, this._mark.alpha - safeDt * 0.28);
+    } else {
+      this._mark.alpha = 0;
+    }
+    if (this.uniformState.markPos) {
+      this.uniformState.markPos.set(this._mark.pos.x, this._mark.pos.y, this._mark.pos.z, this._mark.radius);
+      this.uniformState.markVal.x = this._mark.alpha;
+    }
+
+    const bustMassScale = 1.0 + Math.max(0, this.ctrl?.measurements?.bust || 0) * 0.35;
+    this.telemetry.bounceHz = +(2.08 / Math.sqrt(Math.max(0.45, this.softnessFactor) * bustMassScale)).toFixed(2);
+    this.telemetry.activeWaves = activeWaves;
+    this.telemetry.touchForce = totalForce;
+    this.uniformState.viz.z = activeWaves;
+
+    // Push regional Havok inertial displacements into shader uniform vectors
+    this.uniformState.dynUpper.set(bustLY, bustLZ, bustRY, bustRZ);
+    this.uniformState.dynLower.set(gluteLY, gluteRY, thighSway, abdomenY);
+    this.uniformState.dynLimb.set(hipL, hipR, tricep, cheek);
 
     return this.telemetry;
   }

@@ -66,17 +66,44 @@ async function bootStudio() {
         if (loadingStatus && msg) loadingStatus.textContent = msg;
       },
       onTouch: (ev) => {
+        const zoneNameEl = document.getElementById("touch-zone-name");
+        const zoneCompEl = document.getElementById("touch-zone-comp");
+        const wavesBadge = document.getElementById("touch-waves-badge");
+        if (ev.active && ev.zone) {
+          if (zoneNameEl) zoneNameEl.textContent = ev.zone;
+          if (zoneCompEl && typeof ev.compliance === "number") {
+            zoneCompEl.textContent = `${Math.round(ev.compliance * 100)}% Softness`;
+          }
+        }
+        if (wavesBadge && typeof ev.activeWaves === "number") {
+          wavesBadge.textContent = `${ev.activeWaves} Wave${ev.activeWaves === 1 ? "" : "s"} Active`;
+        }
         if (!touchReadout) return;
         if (ev.active && ev.point) {
-          touchReadout.textContent = `${ev.mode || "Soft Press"} @ (${ev.point.x.toFixed(2)}, ${ev.point.y.toFixed(2)}, ${ev.point.z.toFixed(2)}) · Elasticity ${(studio?.havok.softnessFactor ?? 1).toFixed(2)}x`;
+          const compTxt = typeof ev.compliance === "number" ? ` · ${Math.round(ev.compliance * 100)}% Soft` : "";
+          touchReadout.textContent = `${ev.mode || "Tissue Grab"} · ${ev.zone || "Skin"}${compTxt} · (${ev.point.x.toFixed(2)}, ${ev.point.y.toFixed(2)}, ${ev.point.z.toFixed(2)})`;
         } else if (!ev.active) {
-          touchReadout.textContent = "Drag directly on skin/elastane to press · Shift+Drag to pull · Havok soft-tissue live";
+          touchReadout.textContent = "Drag directly on skin, elastane, or skirt to grab/pull · Shift+Drag to pinch · Havok 15-zone boink live";
         }
       },
       onTelemetry: (t) => {
         if (telBackend) telBackend.textContent = t.backend;
-        if (telPhysics) telPhysics.textContent = `Havok · ${t.havokColliders}C/${t.havokNodes}S`;
+        if (telPhysics) telPhysics.textContent = `Havok · ${t.havokColliders}C/${t.havokNodes}S · ${t.activeWaves || 0}W`;
         if (telFps) telFps.textContent = `${t.fps} fps · ${t.morphCount} Morphs`;
+        const wavesBadge = document.getElementById("touch-waves-badge");
+        if (wavesBadge) wavesBadge.textContent = `${t.activeWaves || 0} Wave${(t.activeWaves || 0) === 1 ? "" : "s"} Active`;
+        const boinksBadge = document.getElementById("touch-boinks-badge");
+        if (boinksBadge) boinksBadge.textContent = `${t.boinkCount || 0} Boinks · ${(t.bounceHz || 2.08).toFixed(2)} Hz`;
+        const bounceEl = document.getElementById("touch-bounce-hz");
+        if (bounceEl) bounceEl.textContent = `${(t.bounceHz || 2.08).toFixed(2)} Hz · ${t.boinkCount || 0} Boinks`;
+        const zoneNameEl = document.getElementById("touch-zone-name");
+        const zoneCompEl = document.getElementById("touch-zone-comp");
+        if (zoneNameEl && t.touchZoneLabel && t.touchZoneLabel !== "Ready") {
+          zoneNameEl.textContent = t.touchZoneLabel;
+        }
+        if (zoneCompEl && t.touchCompliance > 0) {
+          zoneCompEl.textContent = `${Math.round(t.touchCompliance * 100)}% Softness`;
+        }
         const bPct = Math.round(Math.max(t.activations.bicepsL, t.activations.bicepsR) * 100);
         const dPct = Math.round(t.activations.delts * 100);
         const cPct = Math.round(t.activations.core * 100);
@@ -137,7 +164,7 @@ async function bootStudio() {
     btnHavokWire.textContent = on ? "Hide Colliders" : "Havok Colliders";
   });
 
-  // Top Stage Mode & Camera Presets
+  // Top Stage Mode, Shader Look Modes & Camera Presets
   document.querySelectorAll("[data-interact]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const mode = btn.getAttribute("data-interact");
@@ -148,6 +175,35 @@ async function bootStudio() {
         b.setAttribute("aria-pressed", active ? "true" : "false");
       });
     });
+  });
+
+  const LOOK_LABELS = {
+    studio: "Studio PBR",
+    stress: "Stress Map",
+    tissue: "Tissue & Fat",
+    touch: "Touch Heat",
+    thermal: "Thermal",
+  };
+  document.querySelectorAll("[data-viz]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const viz = btn.getAttribute("data-viz");
+      studio.setLookMode(viz);
+      const lookLbl = document.getElementById("touch-look-name");
+      if (lookLbl) lookLbl.textContent = LOOK_LABELS[viz] || "Studio PBR";
+      document.querySelectorAll("[data-viz]").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    });
+  });
+
+  const btnMeshWire = document.getElementById("btn-mesh-wire");
+  btnMeshWire?.addEventListener("click", () => {
+    const next = btnMeshWire.getAttribute("aria-pressed") !== "true";
+    const on = studio.setWireframeOverlay(next);
+    btnMeshWire.classList.toggle("is-active", on);
+    btnMeshWire.setAttribute("aria-pressed", on ? "true" : "false");
   });
 
   document.querySelectorAll("[data-cam]").forEach((btn) => {
@@ -256,6 +312,39 @@ async function bootStudio() {
     if (skinMat?.clearCoat) skinMat.clearCoat.intensity = v;
   });
   bindRange("p-elastic", "op-elastic", (v) => { havok.setSoftness(v); }, (v) => `${v.toFixed(2)}x`);
+  bindRange("p-jiggle-damp", "op-jiggle-damp", (v) => { havok.setJiggleDamping(v); }, (v) => v.toFixed(2));
+  bindRange("p-touch-radius", "op-touch-radius", (v) => { havok.setTouchRadius(v); }, (v) => `${v.toFixed(2)} m`);
+  bindRange("p-strain-gain", "op-strain-gain", (v) => { studio.uniformState.setStrainGain(v); }, (v) => `${v.toFixed(2)}x`);
+
+  // Textile Weave / Print Modes
+  document.querySelectorAll("[data-print]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      wardrobe.setPrintMode(btn.getAttribute("data-print"));
+      document.querySelectorAll("[data-print]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    });
+  });
+
+  // Touch Gesture Modes & Hop / Shake / Oil Glow
+  document.querySelectorAll("[data-gesture]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      havok.setGestureMode(btn.getAttribute("data-gesture"));
+      document.querySelectorAll("[data-gesture]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    });
+  });
+
+  document.getElementById("btn-hop-impulse")?.addEventListener("click", () => {
+    havok.triggerHop();
+  });
+  document.getElementById("btn-shake-impulse")?.addEventListener("click", () => {
+    havok.triggerShake();
+  });
+  const btnOilGlow = document.getElementById("btn-oil-glow");
+  btnOilGlow?.addEventListener("click", () => {
+    const next = btnOilGlow.getAttribute("aria-pressed") !== "true";
+    const on = studio.setOilGlow(next);
+    btnOilGlow.classList.toggle("is-active", on);
+    btnOilGlow.setAttribute("aria-pressed", on ? "true" : "false");
+  });
 
   // Reset Button
   document.getElementById("btn-reset-studio")?.addEventListener("click", () => {
@@ -272,9 +361,31 @@ async function bootStudio() {
       waist: 0.25, hips: 0.35, thighs: 0.35, glutes: 0.35, bust: 0.25, shoulders: 0.0, tone: 0.45, heightScale: 1.0,
     });
     wardrobe.swatchColor("charcoal");
+    wardrobe.setPrintMode("ribbed");
     wardrobe.setLook("skinfit");
+    havok.setGestureMode("pull");
+    studio.setLookMode("studio");
+    studio.setOilGlow(false);
+    studio.setWireframeOverlay(false);
     studio.setCameraView("front");
     if (turntableCheck) turntableCheck.checked = false;
+    if (btnMeshWire) {
+      btnMeshWire.classList.remove("is-active");
+      btnMeshWire.setAttribute("aria-pressed", "false");
+    }
+    if (btnOilGlow) {
+      btnOilGlow.classList.remove("is-active");
+      btnOilGlow.setAttribute("aria-pressed", "false");
+    }
+    const lookLbl = document.getElementById("touch-look-name");
+    if (lookLbl) lookLbl.textContent = "Studio PBR";
+    document.querySelectorAll("[data-viz]").forEach((b) => {
+      const act = b.getAttribute("data-viz") === "studio";
+      b.classList.toggle("is-active", act);
+      b.setAttribute("aria-pressed", act ? "true" : "false");
+    });
+    document.querySelectorAll("[data-print]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-print") === "ribbed"));
+    document.querySelectorAll("[data-gesture]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-gesture") === "pull"));
     document.querySelectorAll("[data-pose]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-pose") === "editorial"));
     document.querySelectorAll("[data-look]").forEach((c) => c.classList.toggle("is-active", c.getAttribute("data-look") === "skinfit"));
     document.querySelectorAll("[data-swatch]").forEach((s) => s.classList.toggle("is-active", s.getAttribute("data-swatch") === "charcoal"));

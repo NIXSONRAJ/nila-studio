@@ -337,6 +337,9 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   };
 
   let cameraDetachedForTouch = false;
+  let activeGrabType = null;
+  let lastClothPtr = null;
+  let wireframeEnabled = false;
   const detachCamForTouch = () => {
     if (!cameraDetachedForTouch) {
       camera.detachControl();
@@ -354,32 +357,71 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     const pick = scene.pick(scene.pointerX, scene.pointerY, (m) => m.isPickable);
     if (interactionMode === "touch" && pick?.hit) {
       detachCamForTouch();
-      const started = havok.startTouch(pick, e);
-      if (started) {
+      if (wardrobe.skirtSim && pick.pickedMesh === wardrobe.skirtSim.mesh && wardrobe.skirtSim.startClothGrab(pick.pickedPoint)) {
+        activeGrabType = "cloth";
+        lastClothPtr = { x: e.clientX, y: e.clientY };
         onTouch?.({
           active: true,
           point: pick.pickedPoint,
-          mode: e.shiftKey || e.button === 2 ? "Pinch/Pull" : "Soft Press",
+          mode: "Cloth Pinch",
+          zone: "Pleated Skirt Cloth",
+          compliance: 1.0,
+          activeWaves: havok.telemetry.activeWaves,
         });
+      } else if (havok.startTouch(pick, e)) {
+        activeGrabType = havok._activeWave ? "tissue" : "slap";
+        onTouch?.({
+          active: true,
+          point: pick.pickedPoint,
+          mode: e.shiftKey || e.button === 2 ? "Pinch Lift" : havok.gestureMode === "slap" ? "Slap Impact" : `${havok.gestureMode[0].toUpperCase()}${havok.gestureMode.slice(1)}`,
+          zone: havok.telemetry.touchZoneLabel,
+          compliance: havok.telemetry.touchCompliance,
+          activeWaves: havok.telemetry.activeWaves,
+        });
+      } else {
+        reattachCam();
       }
     }
   });
 
   window.addEventListener("pointermove", (e) => {
-    if (cameraDetachedForTouch) {
+    if (!cameraDetachedForTouch) return;
+    if (activeGrabType === "cloth" && wardrobe.skirtSim && lastClothPtr) {
+      const dx = e.clientX - lastClothPtr.x;
+      const dy = e.clientY - lastClothPtr.y;
+      lastClothPtr = { x: e.clientX, y: e.clientY };
+      wardrobe.skirtSim.moveClothGrab(dx, dy, camera);
+      onTouch?.({
+        active: true,
+        point: wardrobe.skirtSim.grabTarget,
+        mode: "Cloth Drape Pull",
+        zone: "Pleated Skirt Cloth",
+        compliance: 1.0,
+      });
+    } else if (activeGrabType === "tissue") {
       const pick = scene.pick(scene.pointerX, scene.pointerY, (m) => m.isPickable);
-      havok.moveTouch(pick, e);
+      havok.moveTouch(pick, e, camera);
       onTouch?.({
         active: true,
         force: havok.telemetry.touchForce,
-        point: pick?.pickedPoint || havok._touchPos,
+        point: pick?.pickedPoint || havok._activeWave?.anchor,
+        mode: e.shiftKey || e.buttons === 2 ? "Tissue Pull" : "Tissue Grab",
+        zone: havok.telemetry.touchZoneLabel,
+        compliance: havok.telemetry.touchCompliance,
+        activeWaves: havok.telemetry.activeWaves,
       });
     }
   });
 
   const endPointer = () => {
     if (cameraDetachedForTouch) {
-      havok.endTouch();
+      if (activeGrabType === "cloth") {
+        wardrobe.skirtSim?.endClothGrab();
+      } else if (activeGrabType === "tissue") {
+        havok.endTouch();
+      }
+      activeGrabType = null;
+      lastClothPtr = null;
       reattachCam();
       onTouch?.({ active: false });
     }
@@ -433,6 +475,13 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
         measurements: biomech.measurements,
         stretch: biomech.activations.skinStretch,
         touchForce: phys.touchForce,
+        activeWaves: phys.activeWaves,
+        touchZoneLabel: phys.touchZoneLabel,
+        touchCompliance: phys.touchCompliance,
+        bounceHz: phys.bounceHz,
+        boinkCount: phys.boinkCount,
+        gestureMode: phys.gestureMode,
+        lookMode: uniformState.lookMode,
         morphCount: bodyMesh?.morphTargetManager?.numTargets || 0,
       });
     }
@@ -445,6 +494,9 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
 
   onProgress?.(100, "Babylon Studio & Havok Physics Ready");
 
+  const skinMat = matInfo.byName.get("Fitted body")?.material || null;
+  let oilGlowActive = false;
+
   return {
     engine,
     scene,
@@ -456,6 +508,34 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     matInfo,
     uniformState,
     setCameraView,
+    setLookMode: (mode) => {
+      uniformState.setLookMode(mode);
+    },
+    setOilGlow: (on) => {
+      oilGlowActive = Boolean(on);
+      if (uniformState.markVal) uniformState.markVal.y = oilGlowActive ? 1.0 : 0.0;
+      if (skinMat?.clearCoat) {
+        skinMat.clearCoat.intensity = oilGlowActive ? 0.52 : 0.16;
+        skinMat.clearCoat.roughness = oilGlowActive ? 0.13 : 0.34;
+      }
+      if (skinMat?.bumpTexture) {
+        skinMat.bumpTexture.level = oilGlowActive ? 1.48 : 1.22;
+      }
+      return oilGlowActive;
+    },
+    setWireframeOverlay: (on) => {
+      wireframeEnabled = Boolean(on);
+      for (const m of scene.meshes) {
+        const nm = m.name || "";
+        if (m.material && (nm === "Fitted body" || nm.toLowerCase().includes("skinfit") || nm.startsWith("Boutique_"))) {
+          m.material.wireframe = wireframeEnabled;
+        }
+      }
+      if (wardrobe.skirtSim?.mesh?.material) {
+        wardrobe.skirtSim.mesh.material.wireframe = wireframeEnabled;
+      }
+      return wireframeEnabled;
+    },
     setInteractionMode: (mode) => {
       interactionMode = mode;
       canvas.classList.toggle("mode-touch", mode === "touch");

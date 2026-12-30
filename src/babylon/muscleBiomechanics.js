@@ -722,14 +722,11 @@ export class NilaBiomechanicsController {
       this.creaseGain
     );
     this.uniformState.time = elapsed;
+    this.uniformState.optics.z = elapsed;
+    this.uniformState.optics.y = this.uniformState.bandCompression;
 
-    if (physicsTelemetry) {
-      this.uniformState.dynamics.set(
-        physicsTelemetry.bustZ,
-        physicsTelemetry.bustY,
-        physicsTelemetry.gluteY,
-        physicsTelemetry.thighSway
-      );
+    if (physicsTelemetry && physicsTelemetry.softNodesCount) {
+      this.uniformState.viz.z = physicsTelemetry.activeWaves || 0;
     }
   }
 }
