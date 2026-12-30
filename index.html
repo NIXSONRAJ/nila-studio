@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%238f4733'/%3E%3C/svg%3E" />
+  <title>Nila Atelier | 3D Editorial Fitting &amp; Biomechanics Studio</title>
+  <meta name="description" content="Interactive WebGPU 3D fashion editorial fitting studio and soft-tissue biomechanics lab built around the Nila Humanoit rig." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Plus+Jakarta+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <a href="#viewport-stage" class="skip-link visually-hidden">Skip to 3D editorial viewport</a>
+
+  <div class="studio-shell">
+    <header class="studio-header">
+      <div class="brand-lockup">
+        <span class="brand-kicker">Editorial Atelier · Educational Biomechanics</span>
+        <h1>Nila Fitting Studio</h1>
+      </div>
+
+      <div class="header-telemetry" aria-live="polite">
+        <div class="telemetry-chip" id="renderer-badge">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="renderer-mode-text">Initializing WebGPU…</span>
+        </div>
+        <div class="telemetry-chip" id="whr-badge">
+          <span>WHR</span>
+          <strong id="whr-value">0.64</strong>
+        </div>
+        <div class="telemetry-chip" id="moment-badge">
+          <span>Fit Tension</span>
+          <strong id="moment-scale-label">Tailored · 14%</strong>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <label class="btn btn-ghost file-upload-btn" for="glb-file-input">
+          <span>Load Custom GLB</span>
+          <input id="glb-file-input" type="file" accept=".glb,.gltf" class="visually-hidden" />
+        </label>
+        <button type="button" id="btn-export-pose" class="btn btn-ghost">Reset Pose</button>
+        <button type="button" id="btn-turntable" class="btn btn-primary" aria-pressed="false">360° Orbit</button>
+      </div>
+    </header>
+
+    <main id="viewport-stage" class="viewport-stage" tabindex="-1">
+      <canvas id="studio-canvas" aria-label="Interactive 3D Nila character and cloth physics stage"></canvas>
+
+      <!-- Floating Stage Quick Bar -->
+      <div class="stage-overlay-top" role="toolbar" aria-label="Interaction mode and camera views">
+        <div class="segmented-bar" role="group" aria-label="Pointer interaction mode">
+          <button type="button" class="seg-btn is-active" data-interact="touch" aria-pressed="true">Touch &amp; Pull Cloth</button>
+          <button type="button" class="seg-btn" data-interact="orbit" aria-pressed="false">Camera Orbit</button>
+          <button type="button" class="seg-btn" data-interact="ik" aria-pressed="false">IK Joint Drag</button>
+        </div>
+
+        <div class="segmented-bar" role="group" aria-label="Camera angle presets">
+          <button type="button" class="seg-btn" data-cam="front">Front</button>
+          <button type="button" class="seg-btn" data-cam="side">Side</button>
+          <button type="button" class="seg-btn" data-cam="back">Back</button>
+          <button type="button" class="seg-btn" data-cam="face">Face</button>
+          <button type="button" class="seg-btn" data-cam="hips">Hips &amp; Drape</button>
+        </div>
+      </div>
+
+      <!-- Bottom Motion & Pose Strip -->
+      <section class="pose-dock" aria-label="Pose and motion presets">
+        <div class="pose-dock-header">
+          <span class="dock-label">Movement &amp; Mobility Tests</span>
+          <div class="dock-meta">
+            <label class="inline-toggle">
+              <input type="checkbox" id="toggle-wind" />
+              <span>Breeze</span>
+            </label>
+            <label class="inline-toggle">
+              <input type="checkbox" id="toggle-jiggle" checked />
+              <span>Soft-Tissue Physics</span>
+            </label>
+            <label class="inline-toggle">
+              <input type="checkbox" id="toggle-hair-style" checked />
+              <span>Lower-Back Waves</span>
+            </label>
+          </div>
+        </div>
+        <div class="pose-scroll" role="group" aria-label="Pose selection">
+          <button type="button" class="pose-pill is-active" data-pose="editorial">Editorial Stance</button>
+          <button type="button" class="pose-pill" data-pose="walk">Runway Walk</button>
+          <button type="button" class="pose-pill" data-pose="run">Athletic Run</button>
+          <button type="button" class="pose-pill" data-pose="jump">Vertical Jump</button>
+          <button type="button" class="pose-pill" data-pose="squat">Deep Squat</button>
+          <button type="button" class="pose-pill" data-pose="kneel">Kneeling</button>
+          <button type="button" class="pose-pill" data-pose="bend">Forward Bend</button>
+          <button type="button" class="pose-pill" data-pose="stretch180">180° Leg Stretch</button>
+          <button type="button" class="pose-pill" data-pose="armsUp">Arms Overhead</button>
+          <button type="button" class="pose-pill" data-pose="armsOut">Arms Out (T-Check)</button>
+        </div>
+      </section>
+
+      <!-- Touch Feedback Pill -->
+      <div id="touch-readout" class="touch-readout" aria-live="polite" hidden></div>
+
+      <!-- Loading curtain -->
+      <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-card">
+          <div class="loading-spinner" aria-hidden="true"></div>
+          <p class="loading-title">Preparing Nila Phenotype Rig</p>
+          <p id="loading-sub" class="loading-sub">Loading 4K dermal maps, 52 joints &amp; Rapier colliders…</p>
+          <progress id="loading-progress" max="100" value="15"></progress>
+        </div>
+      </div>
+    </main>
+
+    <aside class="studio-drawer" aria-label="Wardrobe, measurements, and biomechanics controls">
+      <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Studio workspace sections">
+        <button type="button" role="tab" id="tab-wardrobe" aria-selected="true" focusgroupstart>Boutique</button>
+        <button type="button" role="tab" id="tab-body" aria-selected="false">Shape</button>
+        <button type="button" role="tab" id="tab-face" aria-selected="false">Face &amp; Rig</button>
+        <button type="button" role="tab" id="tab-physics" aria-selected="false">Physics</button>
+      </div>
+
+      <div class="drawer-panels">
+        <!-- BOUTIQUE / WARDROBE PANEL -->
+        <section id="panel-wardrobe" class="tab-panel" role="tabpanel" aria-labelledby="tab-wardrobe" tabindex="0">
+          <div class="panel-inner">
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Curated Editorial Looks</h2>
+                <span class="section-note">One-click try-on</span>
+              </div>
+              <div class="look-grid">
+                <button type="button" class="look-card" data-look="foundation">
+                  <strong>Foundation Support</strong>
+                  <span>Sports Bra · Lounge Shorts</span>
+                </button>
+                <button type="button" class="look-card" data-look="relaxed">
+                  <strong>Natural Drape Study</strong>
+                  <span>Lace Bralette · Lounge Shorts</span>
+                </button>
+                <button type="button" class="look-card" data-look="athleisure">
+                  <strong>Studio Athleisure</strong>
+                  <span>Sports Bra · Lift Leggings</span>
+                </button>
+                <button type="button" class="look-card is-active" data-look="editorial">
+                  <strong>Gen-Z Editorial</strong>
+                  <span>Cropped Tee · Pleated Skirt · Overshirt</span>
+                </button>
+                <button type="button" class="look-card" data-look="evening">
+                  <strong>Evening Tailored</strong>
+                  <span>Silk Halter · Wide Linen Trousers</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Try-On Catalog</h2>
+                <span class="section-note">Undergarments to Outerwear</span>
+              </div>
+
+              <div class="catalog-group">
+                <h3>1 · Foundation &amp; Undergarments</h3>
+                <div class="garment-list" id="catalog-undergarments"></div>
+              </div>
+
+              <div class="catalog-group">
+                <h3>2 · Bottoms &amp; Activewear</h3>
+                <div class="garment-list" id="catalog-bottoms"></div>
+              </div>
+
+              <div class="catalog-group">
+                <h3>3 · Tops &amp; Knitwear</h3>
+                <div class="garment-list" id="catalog-tops"></div>
+              </div>
+
+              <div class="catalog-group">
+                <h3>4 · Tailored Outerwear</h3>
+                <div class="garment-list" id="catalog-outerwear"></div>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Active Fabric Weave &amp; Dye</h2>
+                <span class="section-note" id="active-fabric-name">Pleated Skirt</span>
+              </div>
+              <div class="swatch-row" id="swatch-row" role="group" aria-label="Garment color swatches"></div>
+              <div class="slider-field">
+                <div class="slider-label-row">
+                  <label for="fabric-stretch">Fabric Elasticity / Stretch</label>
+                  <output id="fabric-stretch-val" for="fabric-stretch">45%</output>
+                </div>
+                <input type="range" id="fabric-stretch" min="5" max="95" value="45" />
+              </div>
+              <div class="slider-field">
+                <div class="slider-label-row">
+                  <label for="fabric-weight">Fabric Weight &amp; Drape Stiffness</label>
+                  <output id="fabric-weight-val" for="fabric-weight">50%</output>
+                </div>
+                <input type="range" id="fabric-weight" min="10" max="100" value="50" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SHAPE & MEASUREMENTS PANEL -->
+        <section id="panel-body" class="tab-panel" role="tabpanel" aria-labelledby="tab-body" hidden="until-found">
+          <div class="panel-inner">
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Live Measurements &amp; Moment Scale</h2>
+                <button type="button" class="text-btn" id="btn-reset-body">Reset Nila</button>
+              </div>
+              <dl class="metrics-grid">
+                <div><dt>Height</dt><dd id="m-height">166 cm</dd></div>
+                <div><dt>Bust</dt><dd id="m-bust">89 cm</dd></div>
+                <div><dt>Waist</dt><dd id="m-waist">61 cm</dd></div>
+                <div><dt>Hips</dt><dd id="m-hips">97 cm</dd></div>
+                <div><dt>Thigh</dt><dd id="m-thigh">60 cm</dd></div>
+                <div><dt>Fit Grade</dt><dd id="m-fit">Size S/M · Ideal</dd></div>
+              </dl>
+              <div class="moment-meter" aria-label="Moment scale garment strain gauge">
+                <div class="moment-labels">
+                  <span>Relaxed</span>
+                  <span>Tailored</span>
+                  <span>Snug</span>
+                  <span>High Compression</span>
+                </div>
+                <div class="moment-bar">
+                  <div id="moment-fill" class="moment-fill" style="width: 34%"></div>
+                </div>
+                <p id="moment-advice" class="moment-advice">Waist pinch clean; hips anchor silhouette with smooth glute-to-thigh drape.</p>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <h3>Anatomical Proportions</h3>
+              <div id="body-sliders"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- FACE, HAIR & 52-BONE RIG PANEL -->
+        <section id="panel-face" class="tab-panel" role="tabpanel" aria-labelledby="tab-face" hidden="until-found">
+          <div class="panel-inner">
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Expressions, Lips &amp; Tongue</h2>
+                <span class="section-note">51 ARKit Morphs</span>
+              </div>
+              <div class="chip-grid" id="expression-presets">
+                <button type="button" class="chip-btn is-active" data-expr="shySmile">Nila Half-Smile</button>
+                <button type="button" class="chip-btn" data-expr="warmLaugh">Warm Smile</button>
+                <button type="button" class="chip-btn" data-expr="playfulWink">Playful Wink</button>
+                <button type="button" class="chip-btn" data-expr="tonguePlay">Tongue &amp; Lips</button>
+                <button type="button" class="chip-btn" data-expr="neutral">Neutral</button>
+              </div>
+              <div id="face-sliders"></div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Skin Photophysics &amp; Lighting</h2>
+                <span class="section-note">Golden Porcelain SSS</span>
+              </div>
+              <div class="chip-grid" id="lighting-presets">
+                <button type="button" class="chip-btn is-active" data-light="editorial">Editorial Softbox + Rim</button>
+                <button type="button" class="chip-btn" data-light="sunlit">Warm Daylight</button>
+                <button type="button" class="chip-btn" data-light="boutique">Boutique Mirror</button>
+                <button type="button" class="chip-btn" data-light="rim">Backlit Hair Halo</button>
+              </div>
+              <div id="skin-sliders"></div>
+            </div>
+
+            <div class="section-block">
+              <div class="section-head">
+                <h2>52-Bone Articulation Inspector</h2>
+                <span class="section-note">Direct Joint Control</span>
+              </div>
+              <div id="joint-sliders"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PHYSICS & COLLIDERS PANEL -->
+        <section id="panel-physics" class="tab-panel" role="tabpanel" aria-labelledby="tab-physics" hidden="until-found">
+          <div class="panel-inner">
+            <div class="section-block">
+              <div class="section-head">
+                <h2>Soft-Tissue &amp; Cloth Dynamics</h2>
+                <span class="section-note">Rapier + XPBD</span>
+              </div>
+              <div id="physics-sliders"></div>
+              <div class="physics-toggles">
+                <label class="switch-row">
+                  <span>Show Skeleton &amp; Rapier Colliders</span>
+                  <input type="checkbox" id="toggle-colliders" />
+                </label>
+                <label class="switch-row">
+                  <span>Show Fabric Tension Heatmap</span>
+                  <input type="checkbox" id="toggle-strain-map" />
+                </label>
+                <label class="switch-row">
+                  <span>Enable Micro-Breathing &amp; Blinking</span>
+                  <input type="checkbox" id="toggle-autonomous" checked />
+                </label>
+              </div>
+              <button type="button" id="btn-reset-cloth" class="btn btn-secondary full-width">Reset Cloth Drape</button>
+            </div>
+
+            <div class="section-block">
+              <h3>Soft-Tissue Garment Response</h3>
+              <ul class="physics-notes" id="physics-status-list">
+                <li><strong>Chest Support:</strong> <span id="phys-chest-note">Natural gravity drape</span></li>
+                <li><strong>Glute &amp; Thighs:</strong> <span id="phys-glute-note">Uncompressed curve</span></li>
+                <li><strong>Waistband Indent:</strong> <span id="phys-waist-note">Light elastic contour</span></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
