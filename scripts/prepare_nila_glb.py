@@ -42,7 +42,53 @@ def read_glb(path):
     return gltf, bin_data
 
 
+def compact_glb(gltf, bin_data):
+    used = set()
+    for acc in gltf.get("accessors", []):
+        if "bufferView" in acc:
+            used.add(acc["bufferView"])
+        if "sparse" in acc:
+            used.add(acc["sparse"]["indices"]["bufferView"])
+            used.add(acc["sparse"]["values"]["bufferView"])
+    for img in gltf.get("images", []):
+        if "bufferView" in img:
+            used.add(img["bufferView"])
+
+    new_bin = bytearray()
+    new_bvs = []
+    remap = {}
+    for old_idx in sorted(used):
+        bv = dict(gltf["bufferViews"][old_idx])
+        off = bv.get("byteOffset", 0)
+        blen = bv["byteLength"]
+        while len(new_bin) % 4 != 0:
+            new_bin.append(0)
+        new_off = len(new_bin)
+        new_bin.extend(bin_data[off:off + blen])
+        bv["byteOffset"] = new_off
+        remap[old_idx] = len(new_bvs)
+        new_bvs.append(bv)
+
+    for acc in gltf.get("accessors", []):
+        if "bufferView" in acc:
+            acc["bufferView"] = remap[acc["bufferView"]]
+        if "sparse" in acc:
+            acc["sparse"]["indices"]["bufferView"] = remap[acc["sparse"]["indices"]["bufferView"]]
+            acc["sparse"]["values"]["bufferView"] = remap[acc["sparse"]["values"]["bufferView"]]
+    for img in gltf.get("images", []):
+        if "bufferView" in img:
+            img["bufferView"] = remap[img["bufferView"]]
+
+    while len(new_bin) % 4 != 0:
+        new_bin.append(0)
+    gltf["bufferViews"] = new_bvs
+    if gltf.get("buffers"):
+        gltf["buffers"][0]["byteLength"] = len(new_bin)
+    return new_bin
+
+
 def write_glb(path, gltf, bin_data):
+    bin_data = compact_glb(gltf, bin_data)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     while len(bin_data) % 4 != 0:
         bin_data.append(0)
