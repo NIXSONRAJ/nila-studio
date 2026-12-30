@@ -167,7 +167,7 @@ button,
   cursor: pointer;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.06s ease, border-color 0.06s ease;
 }
 
 :where(button, a, input, [tabindex]):focus-visible {
@@ -975,3 +975,46 @@ input[type="range"]::-moz-range-thumb {
     outline: 2px solid Highlight;
   }
 }
+
+/* Live Muscle Contraction Bars */
+.muscle-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.m-bar-row {
+  display: grid;
+  grid-template-columns: 112px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.m-bar-row strong {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: end;
+  color: var(--ink-primary);
+}
+
+.m-track {
+  block-size: 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.m-fill {
+  block-size: 100%;
+  inline-size: 20%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(to right, #3a7d5c, #d4962a);
+  transition: width 0.12s ease;
+}
+
+.m-fill.accent {
+  background: linear-gradient(to right, #d4962a, var(--accent));
+}
+

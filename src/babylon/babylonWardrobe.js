@@ -1,0 +1,558 @@
+import {
+  Color3,
+  Mesh,
+  MorphTarget,
+  MorphTargetManager,
+  PBRMaterial,
+  RawTexture,
+  Texture,
+  Vector3,
+  VertexBuffer,
+  VertexData,
+} from "@babylonjs/core";
+import { NilaSkinBiomechPlugin } from "./nilaSkinMaterial.js";
+
+export const SKINFIT_SWATCHES = {
+  charcoal: { label: "Onyx Charcoal", albedoTint: new Color3(1.0, 1.0, 1.0), sheen: new Color3(0.24, 0.22, 0.28) },
+  espresso: { label: "Deep Espresso", albedoTint: new Color3(1.42, 0.96, 0.84), sheen: new Color3(0.32, 0.22, 0.19) },
+  crimson: { label: "Crimson Clay", albedoTint: new Color3(1.92, 0.62, 0.72), sheen: new Color3(0.45, 0.18, 0.22) },
+  cobalt: { label: "Midnight Cobalt", albedoTint: new Color3(0.65, 0.92, 1.68), sheen: new Color3(0.18, 0.26, 0.48) },
+  sage: { label: "Forest Moss", albedoTint: new Color3(0.75, 1.28, 0.92), sheen: new Color3(0.20, 0.34, 0.26) },
+};
+
+/**
+ * Generates crisp woven twill/knit PBR textures (baseColor + normal) for boutique garments.
+ */
+function createWovenTextures(scene, baseRgb, warpDensity = 54, weftDensity = 54) {
+  const size = 256;
+  const bc = new Uint8Array(size * size * 4);
+  const nm = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const u = x / size;
+      const v = y / size;
+      const warp = Math.sin(u * Math.PI * 2 * warpDensity);
+      const weft = Math.sin(v * Math.PI * 2 * weftDensity + ((x + y) % 2) * 0.8);
+      const weave = 0.52 * warp + 0.48 * weft;
+      const shade = 1.0 + weave * 0.09;
+
+      bc[idx + 0] = Math.min(255, Math.max(0, Math.round(baseRgb[0] * shade)));
+      bc[idx + 1] = Math.min(255, Math.max(0, Math.round(baseRgb[1] * shade)));
+      bc[idx + 2] = Math.min(255, Math.max(0, Math.round(baseRgb[2] * shade)));
+      bc[idx + 3] = 255;
+
+      const dx = Math.cos(u * Math.PI * 2 * warpDensity) * 34;
+      const dy = Math.cos(v * Math.PI * 2 * weftDensity) * 34;
+      nm[idx + 0] = Math.min(235, Math.max(20, Math.round(128 - dx)));
+      nm[idx + 1] = Math.min(235, Math.max(20, Math.round(128 - dy)));
+      nm[idx + 2] = 248;
+      nm[idx + 3] = 255;
+    }
+  }
+
+  const albedoTex = RawTexture.CreateRGBATexture(bc, size, size, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+  albedoTex.wrapU = Texture.WRAP_ADDRESSMODE;
+  albedoTex.wrapV = Texture.WRAP_ADDRESSMODE;
+  albedoTex.uScale = 6;
+  albedoTex.vScale = 6;
+
+  const normalTex = RawTexture.CreateRGBATexture(nm, size, size, scene, true, false, Texture.TRILINEAR_SAMPLINGMODE);
+  normalTex.wrapU = Texture.WRAP_ADDRESSMODE;
+  normalTex.wrapV = Texture.WRAP_ADDRESSMODE;
+  normalTex.uScale = 6;
+  normalTex.vScale = 6;
+
+  return { albedoTex, normalTex };
+}
+
+/**
+ * Slices a skinned garment mesh directly off Nila's sculpted Fitted body mesh,
+ * preserving bone weights and cloning live body/muscle morph targets.
+ */
+function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, name, predicateFn, offsetFn, matOpts) {
+  const pos = bodyMesh.getVerticesData(VertexBuffer.PositionKind);
+  const norm = bodyMesh.getVerticesData(VertexBuffer.NormalKind);
+  const jIdx = bodyMesh.getVerticesData(VertexBuffer.MatricesIndicesKind);
+  const jW = bodyMesh.getVerticesData(VertexBuffer.MatricesWeightsKind);
+  const rawIdx = bodyMesh.getIndices();
+  if (!pos || !norm || !jIdx || !jW || !rawIdx) return null;
+
+  const vCount = pos.length / 3;
+  const keepV = new Uint8Array(vCount);
+  for (let i = 0; i < vCount; i++) {
+    keepV[i] = predicateFn(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) ? 1 : 0;
+  }
+
+  const remap = new Int32Array(vCount).fill(-1);
+  const revOrig = [];
+  const outPos = [];
+  const outNorm = [];
+  const outUv = [];
+  const outJIdx = [];
+  const outJW = [];
+  const outIndices = [];
+
+  for (let t = 0; t < rawIdx.length; t += 3) {
+    const a = rawIdx[t];
+    const b = rawIdx[t + 1];
+    const c = rawIdx[t + 2];
+    if (!keepV[a] || !keepV[b] || !keepV[c]) continue;
+
+    for (const v of [a, b, c]) {
+      if (remap[v] === -1) {
+        remap[v] = revOrig.length;
+        revOrig.push(v);
+        const x = pos[v * 3];
+        const y = pos[v * 3 + 1];
+        const z = pos[v * 3 + 2];
+        const nx = norm[v * 3];
+        const ny = norm[v * 3 + 1];
+        const nz = norm[v * 3 + 2];
+        const off = offsetFn(x, y, z);
+        const dx = typeof off === "number" ? nx * off : off[0];
+        const dy = typeof off === "number" ? ny * off : off[1];
+        const dz = typeof off === "number" ? nz * off : off[2];
+        outPos.push(x + dx, y + dy, z + dz);
+        outNorm.push(nx, ny, nz);
+        const ang = Math.atan2(x, z) / (Math.PI * 2) + 0.5;
+        outUv.push(ang * 4.5, (y - 0.1) * 4.0);
+        outJIdx.push(jIdx[v * 4], jIdx[v * 4 + 1], jIdx[v * 4 + 2], jIdx[v * 4 + 3]);
+        outJW.push(jW[v * 4], jW[v * 4 + 1], jW[v * 4 + 2], jW[v * 4 + 3]);
+      }
+      outIndices.push(remap[v]);
+    }
+  }
+
+  if (outIndices.length === 0) return null;
+
+  const mesh = new Mesh(name, scene);
+  const vd = new VertexData();
+  vd.positions = outPos;
+  vd.normals = outNorm;
+  vd.uvs = outUv;
+  vd.indices = outIndices;
+  vd.matricesIndices = outJIdx;
+  vd.matricesWeights = outJW;
+  vd.applyToMesh(mesh, false);
+
+  mesh.skeleton = bodyMesh.skeleton;
+  mesh.parent = bodyMesh.parent;
+
+  // Clone matching body_* and phys_* morph targets so overlays follow muscle & fit adjustments
+  const srcMtm = bodyMesh.morphTargetManager;
+  if (srcMtm) {
+    const gMtm = new MorphTargetManager(scene);
+    gMtm.optimizeInfluencers = true;
+    mesh.morphTargetManager = gMtm;
+    for (let mi = 0; mi < srcMtm.numTargets; mi++) {
+      const st = srcMtm.getTarget(mi);
+      if (!st?.name || (!st.name.startsWith("body_") && !st.name.startsWith("phys_"))) continue;
+      const srcPos = st.getPositions();
+      if (!srcPos) continue;
+      const cloned = new Float32Array(revOrig.length * 3);
+      for (let k = 0; k < revOrig.length; k++) {
+        const ov = revOrig[k];
+        cloned[k * 3 + 0] = outPos[k * 3 + 0] + (srcPos[ov * 3 + 0] - pos[ov * 3 + 0]);
+        cloned[k * 3 + 1] = outPos[k * 3 + 1] + (srcPos[ov * 3 + 1] - pos[ov * 3 + 1]);
+        cloned[k * 3 + 2] = outPos[k * 3 + 2] + (srcPos[ov * 3 + 2] - pos[ov * 3 + 2]);
+      }
+      const mt = new MorphTarget(st.name, st.influence, scene, gMtm);
+      mt.setPositions(cloned);
+      gMtm.addTarget(mt);
+      if (biomech) {
+        if (!biomech.morphsByName.has(st.name)) biomech.morphsByName.set(st.name, []);
+        biomech.morphsByName.get(st.name).push(mt);
+      }
+    }
+    try {
+      gMtm.numMaxInfluencers = Math.min(32, gMtm.numTargets);
+    } catch {
+      // Ignore engine target cap
+    }
+  }
+
+  const { albedoTex, normalTex } = createWovenTextures(scene, matOpts.rgb, matOpts.warp || 54, matOpts.weft || 54);
+  const mat = new PBRMaterial(`${name}Mat`, scene);
+  mat.albedoTexture = albedoTex;
+  mat.bumpTexture = normalTex;
+  mat.bumpTexture.level = matOpts.bump || 0.72;
+  mat.roughness = matOpts.roughness ?? 0.68;
+  mat.metallic = 0.0;
+  mat.backFaceCulling = false;
+  mat.sheen.isEnabled = true;
+  mat.sheen.intensity = matOpts.sheenIntensity ?? 0.35;
+  mat.sheen.color = matOpts.sheenColor || new Color3(0.4, 0.4, 0.45);
+  mat.sheen.roughness = 0.62;
+  if (uniformState && matOpts.followTouch) {
+    new NilaSkinBiomechPlugin(mat, uniformState, true);
+  }
+  mesh.material = mat;
+  mesh.receiveShadows = true;
+  mesh.isPickable = false;
+  mesh.setEnabled(false);
+  return mesh;
+}
+
+/**
+ * Real-time spring-damper woven cloth skirt simulator with Havok skeleton capsule collision.
+ */
+class ClothSkirtSim {
+  constructor(scene, hipsTn, biomech, options = {}) {
+    this.scene = scene;
+    this.hipsTn = hipsTn;
+    this.biomech = biomech;
+    this.rings = options.rings || 14;
+    this.segs = options.segs || 40;
+    this.length = options.length || 0.37;
+    this.topRadiusX = options.topRadiusX || 0.134;
+    this.topRadiusZ = options.topRadiusZ || 0.114;
+    this.flare = options.flare || 1.82;
+    this.pleatAmp = options.pleatAmp || 0.015;
+    this.pleats = options.pleats || 18;
+
+    const count = this.rings * this.segs;
+    this.curr = new Float32Array(count * 3);
+    this.prev = new Float32Array(count * 3);
+    this.restLocal = new Float32Array(count * 3);
+    this.pinned = new Uint8Array(count);
+    this.uvs = new Float32Array(count * 2);
+    const indices = [];
+
+    for (let r = 0; r < this.rings; r++) {
+      const v = r / (this.rings - 1);
+      const scaleX = 1.0 + Math.pow(v, 0.36) * (this.flare - 1.0);
+      const scaleZ = 1.0 + Math.pow(v, 0.38) * (this.flare * 1.04 - 1.0);
+      for (let s = 0; s < this.segs; s++) {
+        const u = s / this.segs;
+        const a = u * Math.PI * 2;
+        const pleat = Math.sin(a * this.pleats) * this.pleatAmp * v;
+        const rx = this.topRadiusX * scaleX + pleat;
+        const rz = this.topRadiusZ * scaleZ + pleat;
+        const lx = Math.sin(a) * rx;
+        const lz = Math.cos(a) * rz - 0.026 * Math.pow(v, 0.45);
+        const ly = 0.064 - v * this.length;
+        const idx = r * this.segs + s;
+        this.restLocal[idx * 3 + 0] = lx;
+        this.restLocal[idx * 3 + 1] = ly;
+        this.restLocal[idx * 3 + 2] = lz;
+        if (r === 0) this.pinned[idx] = 1;
+        this.uvs[idx * 2 + 0] = u * 2.0;
+        this.uvs[idx * 2 + 1] = v;
+
+        if (r < this.rings - 1) {
+          const sNext = (s + 1) % this.segs;
+          const i0 = r * this.segs + s;
+          const i1 = r * this.segs + sNext;
+          const i2 = (r + 1) * this.segs + s;
+          const i3 = (r + 1) * this.segs + sNext;
+          indices.push(i0, i2, i1, i1, i2, i3);
+        }
+      }
+    }
+
+    this.mesh = new Mesh("PleatedSkirtMesh", scene);
+    const vd = new VertexData();
+    vd.positions = this.curr;
+    vd.indices = indices;
+    vd.uvs = this.uvs;
+    vd.normals = new Float32Array(count * 3);
+    vd.applyToMesh(this.mesh, true);
+
+    const { albedoTex, normalTex } = createWovenTextures(scene, [154, 46, 62], 56, 48);
+    const mat = new PBRMaterial("PleatedSkirtMat", scene);
+    mat.albedoTexture = albedoTex;
+    mat.bumpTexture = normalTex;
+    mat.bumpTexture.level = 0.78;
+    mat.roughness = 0.68;
+    mat.metallic = 0.0;
+    mat.backFaceCulling = false;
+    mat.sheen.isEnabled = true;
+    mat.sheen.intensity = 0.38;
+    mat.sheen.color = new Color3(0.68, 0.28, 0.34);
+    mat.sheen.roughness = 0.65;
+    this.mesh.material = mat;
+    this.mesh.receiveShadows = true;
+    this.mesh.isPickable = false;
+    this.mesh.alwaysSelectAsActiveMesh = true;
+
+    this.reset();
+  }
+
+  reset() {
+    if (!this.hipsTn) return;
+    this.hipsTn.computeWorldMatrix(true);
+    const anchor = this.hipsTn.absolutePosition;
+    const tmp = new Vector3();
+    for (let i = 0; i < this.curr.length / 3; i++) {
+      tmp.set(this.restLocal[i * 3], this.restLocal[i * 3 + 1], this.restLocal[i * 3 + 2]);
+      const wp = anchor.add(tmp);
+      this.curr[i * 3] = this.prev[i * 3] = wp.x;
+      this.curr[i * 3 + 1] = this.prev[i * 3 + 1] = wp.y;
+      this.curr[i * 3 + 2] = this.prev[i * 3 + 2] = wp.z;
+    }
+  }
+
+  setVisible(vis) {
+    this.mesh.setEnabled(vis);
+    if (vis) this.reset();
+  }
+
+  step(dt, colliders, windX = 0) {
+    if (!this.mesh.isEnabled() || !this.hipsTn) return;
+    const safeDt = Math.min(0.025, Math.max(0.002, dt));
+    this.hipsTn.computeWorldMatrix(false);
+
+    const wScale = 0.95 + this.biomech.measurements.waist * 0.14;
+    const hScale = 0.99 + this.biomech.measurements.hips * 0.16;
+    const n = this.curr.length / 3;
+    const anchor = this.hipsTn.absolutePosition;
+    const rotY = this.biomech.turntableAngle || 0;
+    const cR = Math.cos(rotY);
+    const sR = Math.sin(rotY);
+
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const r = (i / this.segs) | 0;
+      const ringW = r / (this.rings - 1);
+      const radMul = wScale * (1 - ringW) + hScale * ringW;
+      const lx = this.restLocal[i3] * radMul;
+      const ly = this.restLocal[i3 + 1];
+      const lz = this.restLocal[i3 + 2] * radMul;
+      const wx = anchor.x + lx * cR + lz * sR;
+      const wy = anchor.y + ly;
+      const wz = anchor.z - lx * sR + lz * cR;
+
+      if (this.pinned[i]) {
+        this.curr[i3] = this.prev[i3] = wx;
+        this.curr[i3 + 1] = this.prev[i3 + 1] = wy;
+        this.curr[i3 + 2] = this.prev[i3 + 2] = wz;
+        continue;
+      }
+
+      const vx = (this.curr[i3] - this.prev[i3]) * 0.935;
+      const vy = (this.curr[i3 + 1] - this.prev[i3 + 1]) * 0.935;
+      const vz = (this.curr[i3 + 2] - this.prev[i3 + 2]) * 0.935;
+      this.prev[i3] = this.curr[i3];
+      this.prev[i3 + 1] = this.curr[i3 + 1];
+      this.prev[i3 + 2] = this.curr[i3 + 2];
+
+      const spring = 12.0 * safeDt * safeDt;
+      this.curr[i3] += vx + windX * safeDt * safeDt + (wx - this.curr[i3]) * spring;
+      this.curr[i3 + 1] += vy - 6.8 * safeDt * safeDt + (wy - this.curr[i3 + 1]) * (spring * 1.45);
+      this.curr[i3 + 2] += vz + (wz - this.curr[i3 + 2]) * spring;
+    }
+
+    for (let iter = 0; iter < 2; iter++) {
+      for (let r = 0; r < this.rings - 1; r++) {
+        const restStep = this.length / (this.rings - 1);
+        for (let s = 0; s < this.segs; s++) {
+          const iA = (r * this.segs + s) * 3;
+          const iB = ((r + 1) * this.segs + s) * 3;
+          const dx = this.curr[iB] - this.curr[iA];
+          const dy = this.curr[iB + 1] - this.curr[iA + 1];
+          const dz = this.curr[iB + 2] - this.curr[iA + 2];
+          const d = Math.hypot(dx, dy, dz) || 1e-5;
+          const diff = (d - restStep) / d;
+          if (r === 0) {
+            this.curr[iB] -= dx * diff;
+            this.curr[iB + 1] -= dy * diff;
+            this.curr[iB + 2] -= dz * diff;
+          } else {
+            const half = diff * 0.45;
+            this.curr[iA] += dx * half;
+            this.curr[iA + 1] += dy * half;
+            this.curr[iA + 2] += dz * half;
+            this.curr[iB] -= dx * half;
+            this.curr[iB + 1] -= dy * half;
+            this.curr[iB + 2] -= dz * half;
+          }
+        }
+      }
+
+      if (colliders && colliders.length) {
+        for (let i = this.segs; i < n; i++) {
+          const i3 = i * 3;
+          let px = this.curr[i3];
+          let py = this.curr[i3 + 1];
+          let pz = this.curr[i3 + 2];
+
+          for (let c = 0; c < colliders.length; c++) {
+            const col = colliders[c];
+            if (col.name !== "pelvis" && col.name !== "gluteL" && col.name !== "gluteR" && col.name !== "thighL" && col.name !== "thighR") {
+              continue;
+            }
+            const abx = col.pB.x - col.pA.x;
+            const aby = col.pB.y - col.pA.y;
+            const abz = col.pB.z - col.pA.z;
+            const abLen2 = abx * abx + aby * aby + abz * abz || 1e-6;
+            const t = Math.max(0, Math.min(1, ((px - col.pA.x) * abx + (py - col.pA.y) * aby + (pz - col.pA.z) * abz) / abLen2));
+            const cx = col.pA.x + abx * t;
+            const cy = col.pA.y + aby * t;
+            const cz = col.pA.z + abz * t;
+            const dx = px - cx;
+            const dy = py - cy;
+            const dz = pz - cz;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            const minR = col.radius + 0.015;
+            if (d2 < minR * minR) {
+              const d = Math.sqrt(d2) || 1e-4;
+              const push = (minR - d) / d;
+              px += dx * push;
+              py += dy * push;
+              pz += dz * push;
+            }
+          }
+
+          const rIdx = (i / this.segs) | 0;
+          if (rIdx >= 1 && rIdx <= 6) {
+            const relX = px - anchor.x;
+            const relZ = pz - anchor.z;
+            const rxLocal = relX * cR - relZ * sR;
+            const rzLocal = relX * sR + relZ * cR;
+            const ell = Math.hypot(rxLocal / (0.228 * hScale), (rzLocal + 0.015) / (0.184 * hScale));
+            if (ell < 1.0 && ell > 1e-4) {
+              const rxOut = (rxLocal / ell) * 1.02;
+              const rzOut = ((rzLocal + 0.015) / ell) * 1.02 - 0.015;
+              px = anchor.x + rxOut * cR + rzOut * sR;
+              pz = anchor.z - rxOut * sR + rzOut * cR;
+            }
+          }
+
+          this.curr[i3] = px;
+          this.curr[i3 + 1] = py;
+          this.curr[i3 + 2] = pz;
+        }
+      }
+    }
+
+    const posBuf = this.mesh.getVerticesData(VertexBuffer.PositionKind);
+    if (posBuf) {
+      this.mesh.updateVerticesData(VertexBuffer.PositionKind, this.curr, true, false);
+      this.mesh.createNormals(true);
+    }
+  }
+}
+
+export class BabylonWardrobeManager {
+  constructor(scene, rootMeshes, bodyMesh, biomech, havokPhysics, uniformState) {
+    this.scene = scene;
+    this.biomech = biomech;
+    this.havok = havokPhysics;
+    this.uniformState = uniformState;
+
+    this.braMesh = rootMeshes.find((m) => m.name === "Skinfit_SportsBra") || null;
+    this.shortsMesh = rootMeshes.find((m) => m.name === "Skinfit_Boyshorts") || null;
+    this.skinfitMat = this.braMesh?.material || this.shortsMesh?.material || null;
+
+    this.leggingsMesh = null;
+    this.cropTeeMesh = null;
+    this.wideTrousersMesh = null;
+    this.silkHalterMesh = null;
+    this.overshirtMesh = null;
+
+    if (bodyMesh) {
+      this.leggingsMesh = buildSkinnedGarmentFromBody(
+        scene,
+        bodyMesh,
+        biomech,
+        uniformState,
+        "Boutique_SeamlessLeggings",
+        (x, y) => y >= 0.14 && y <= 0.992 && Math.abs(x) < 0.235,
+        () => 0.0048,
+        { rgb: [38, 42, 54], roughness: 0.58, sheenIntensity: 0.36, sheenColor: new Color3(0.24, 0.27, 0.36), followTouch: true }
+      );
+      this.cropTeeMesh = buildSkinnedGarmentFromBody(
+        scene,
+        bodyMesh,
+        biomech,
+        uniformState,
+        "Boutique_CropTee",
+        (x, y, z) => y >= 1.10 && y <= 1.385 && Math.abs(x) < 0.245 && !(y > 1.31 && Math.abs(x) < 0.072 && z > 0.0),
+        () => 0.0056,
+        { rgb: [232, 224, 218], roughness: 0.84, sheenIntensity: 0.25, sheenColor: new Color3(0.85, 0.82, 0.80), followTouch: true }
+      );
+      this.wideTrousersMesh = buildSkinnedGarmentFromBody(
+        scene,
+        bodyMesh,
+        biomech,
+        uniformState,
+        "Boutique_WideTrousers",
+        (x, y) => y >= 0.09 && y <= 1.01 && Math.abs(x) < 0.24,
+        (x, y) => 0.0040 + Math.max(0, 0.85 - y) * 0.022,
+        { rgb: [204, 186, 162], roughness: 0.72, sheenIntensity: 0.30, sheenColor: new Color3(0.75, 0.68, 0.58), followTouch: false }
+      );
+      this.silkHalterMesh = buildSkinnedGarmentFromBody(
+        scene,
+        bodyMesh,
+        biomech,
+        uniformState,
+        "Boutique_SilkHalter",
+        (x, y, z) => y >= 1.12 && y <= 1.40 && Math.abs(x) < 0.148 && (z > -0.02 || y < 1.24),
+        () => 0.0038,
+        { rgb: [168, 52, 68], roughness: 0.32, sheenIntensity: 0.68, sheenColor: new Color3(0.95, 0.38, 0.48), followTouch: false }
+      );
+      this.overshirtMesh = buildSkinnedGarmentFromBody(
+        scene,
+        bodyMesh,
+        biomech,
+        uniformState,
+        "Boutique_Overshirt",
+        (x, y, z) => y >= 0.96 && y <= 1.44 && Math.abs(x) < 0.32 && !(z > 0.075 && Math.abs(x) < 0.055 && y < 1.33),
+        () => 0.0074,
+        { rgb: [215, 224, 232], roughness: 0.78, sheenIntensity: 0.28, sheenColor: new Color3(0.82, 0.88, 0.94), followTouch: false }
+      );
+    }
+
+    const hipsTn = biomech.tnByName.get("mixamorigHips");
+    this.skirtSim = hipsTn ? new ClothSkirtSim(scene, hipsTn, biomech) : null;
+    if (this.skirtSim) this.skirtSim.setVisible(false);
+
+    this.activeLook = "skinfit";
+    this.activeSwatch = "charcoal";
+    this.swatchColor("charcoal");
+    this.setLook("skinfit");
+  }
+
+  swatchColor(swatchKey) {
+    const sw = SKINFIT_SWATCHES[swatchKey] || SKINFIT_SWATCHES.charcoal;
+    this.activeSwatch = swatchKey;
+    if (this.skinfitMat) {
+      this.skinfitMat.albedoColor = sw.albedoTint.clone();
+      if (this.skinfitMat.sheen) {
+        this.skinfitMat.sheen.color = sw.sheen.clone();
+      }
+    }
+  }
+
+  setLook(lookId) {
+    this.activeLook = lookId;
+    this.biomech.garmentType = lookId;
+
+    const showBra = lookId === "skinfit" || lookId === "bra_leggings" || lookId === "bralette_shorts" || lookId === "overshirt";
+    const showShorts = lookId === "skinfit" || lookId === "bralette_shorts" || lookId === "overshirt";
+
+    if (this.braMesh) this.braMesh.setEnabled(showBra);
+    if (this.shortsMesh) this.shortsMesh.setEnabled(showShorts);
+    if (this.leggingsMesh) this.leggingsMesh.setEnabled(lookId === "bra_leggings");
+    if (this.cropTeeMesh) this.cropTeeMesh.setEnabled(lookId === "crop_skirt");
+    if (this.skirtSim) this.skirtSim.setVisible(lookId === "crop_skirt");
+    if (this.wideTrousersMesh) this.wideTrousersMesh.setEnabled(lookId === "silk_trousers");
+    if (this.silkHalterMesh) this.silkHalterMesh.setEnabled(lookId === "silk_trousers");
+    if (this.overshirtMesh) this.overshirtMesh.setEnabled(lookId === "overshirt");
+
+    if (lookId === "bralette_shorts") {
+      this.swatchColor("crimson");
+    } else if (lookId === "skinfit" || lookId === "overshirt") {
+      this.swatchColor(this.activeSwatch || "charcoal");
+    }
+  }
+
+  update(dt, elapsed) {
+    if (this.skirtSim) {
+      const windX = Math.sin(elapsed * 2.1) * 1.1;
+      this.skirtSim.step(dt, this.havok.getColliderCapsules(), windX);
+    }
+  }
+}
