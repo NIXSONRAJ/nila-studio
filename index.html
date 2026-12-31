@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Nila Fitting Studio — Babylon.js & Havok Biomechanics</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%239b432b'/></svg>" />
+    <script src="https://js.puter.com/v2/" async></script>
+    <script type="module" crossorigin src="./assets/index-BlD5iKAZ.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-3_BB9ymo.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-Nq4UiaYj.css">
+  </head>
+  <body>
+    <div class="studio-shell">
+      <header class="studio-header">
+        <div class="brand-lockup">
+          <span class="brand-kicker">Atelier Biomechanics · Nila / Zahiris · Babylon 9 + Havok</span>
+          <h1>Nila Fitting Studio</h1>
+        </div>
+
+        <div class="header-telemetry">
+          <span class="telemetry-chip">
+            <span class="status-dot" aria-hidden="true"></span>
+            <strong id="telemetry-backend">Initializing Engine…</strong>
+          </span>
+          <span class="telemetry-chip">
+            Physics <strong id="telemetry-physics">Havok WASM</strong>
+          </span>
+          <span class="telemetry-chip">
+            Muscles <strong id="telemetry-muscle">Core 24% · Quads 20%</strong>
+          </span>
+          <span class="telemetry-chip">
+            Render <strong id="telemetry-fps">-- fps · 75 Morphs</strong>
+          </span>
+        </div>
+
+        <div class="header-actions">
+          <button id="btn-backdrop-mode" class="btn btn-secondary" type="button" aria-pressed="false">
+            Backdrop: Atelier Dark
+          </button>
+          <button id="btn-havok-wire" class="btn btn-secondary" type="button" aria-pressed="false">
+            Havok Colliders
+          </button>
+          <button id="btn-sandbox-inspector" class="btn btn-primary" type="button" aria-pressed="false">
+            Babylon Sandbox
+          </button>
+          <button id="btn-reset-studio" class="btn btn-ghost" type="button">
+            Reset
+          </button>
+        </div>
+      </header>
+
+      <main class="viewport-stage">
+        <canvas id="studio-canvas" class="mode-touch" tabindex="0"></canvas>
+
+        <div class="stage-top-stack">
+          <div class="stage-overlay-top">
+            <div class="segmented-bar" role="group" aria-label="Interaction Mode">
+              <button class="seg-btn is-active" type="button" data-interact="touch" aria-pressed="true">
+                Touch Skin &amp; Fabric
+              </button>
+              <button class="seg-btn" type="button" data-interact="orbit" aria-pressed="false">
+                Orbit 360°
+              </button>
+            </div>
+
+            <div class="segmented-bar" role="group" aria-label="Tissue &amp; Stress Visualization">
+              <button class="seg-btn is-active" type="button" data-viz="studio" aria-pressed="true">Studio PBR</button>
+              <button class="seg-btn" type="button" data-viz="stress" aria-pressed="false">Stress Map</button>
+              <button class="seg-btn" type="button" data-viz="tissue" aria-pressed="false">Tissue &amp; Fat</button>
+              <button class="seg-btn" type="button" data-viz="touch" aria-pressed="false">Touch Heat</button>
+              <button class="seg-btn" type="button" data-viz="thermal" aria-pressed="false">Thermal</button>
+              <button class="seg-btn" type="button" data-viz="grid" aria-pressed="false">Stretch Grid</button>
+              <button id="btn-mesh-wire" class="seg-btn" type="button" aria-pressed="false">Mesh</button>
+            </div>
+
+            <div class="segmented-bar" role="group" aria-label="Camera Presets">
+              <button class="seg-btn is-active" type="button" data-cam="front">Front</button>
+              <button class="seg-btn" type="button" data-cam="side">Side Profile</button>
+              <button class="seg-btn" type="button" data-cam="back">Back / Glutes</button>
+              <button class="seg-btn" type="button" data-cam="face">Face &amp; Pores</button>
+              <button class="seg-btn" type="button" data-cam="hips">Hips &amp; Tight Fit</button>
+            </div>
+          </div>
+
+          <div id="touch-readout" class="touch-readout">
+            Drag directly on skin, elastane, or skirt to grab/pull · Shift+Drag to pinch · Havok 15-zone boink live
+          </div>
+        </div>
+
+        <section id="voice-dock" class="voice-dock" aria-label="Nila Live Voice &amp; Soul Chat">
+          <div class="voice-top-row">
+            <span class="voice-dot" id="voice-speaking-dot" aria-hidden="true"></span>
+            <p id="nila-speech-subtitle" class="voice-subtitle">
+              "Hey, I'm Nila. Talk to me or ask to change my look, lighting, or hair anytime."
+            </p>
+            <div class="voice-pill-group">
+              <button id="btn-auto-realism-pill" type="button" class="voice-mini-btn" aria-pressed="false" title="Toggle infinite GTA-6 auto-enhancement">
+                GTA-6 AI: Ready
+              </button>
+              <button id="btn-voice-speaker" type="button" class="voice-mini-btn is-on" aria-pressed="true" title="Toggle Nila spoken audio">
+                Voice On
+              </button>
+            </div>
+          </div>
+          <form id="voice-chat-form" class="voice-input-row">
+            <button id="btn-voice-mic" type="button" class="voice-mic-btn" aria-pressed="false" title="Speak with microphone">
+              Mic
+            </button>
+            <input
+              id="voice-chat-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Talk to Nila (e.g. 'My name is Alex, switch to Golden Hour silk skirt')…"
+            />
+            <button id="btn-voice-send" type="submit" class="voice-send-btn">Talk</button>
+          </form>
+        </section>
+
+        <section class="pose-dock" aria-label="Biomechanical Poses &amp; Motion">
+          <div class="pose-dock-header">
+            <span class="dock-label">Movement, Gait &amp; Muscle Test Poses</span>
+            <div class="dock-meta">
+              <label class="inline-toggle">
+                <input id="toggle-turntable" type="checkbox" />
+                <span>360° Turntable</span>
+              </label>
+              <label class="inline-toggle">
+                <span>Speed</span>
+                <input id="slider-speed" type="range" min="0.2" max="2.0" step="0.05" value="1.0" style="inline-size: 88px;" />
+              </label>
+            </div>
+          </div>
+          <div class="pose-scroll">
+            <button class="pose-pill is-active" type="button" data-pose="editorial">Editorial Stance</button>
+            <button class="pose-pill" type="button" data-pose="walk">Runway Walk</button>
+            <button class="pose-pill" type="button" data-pose="run">Athletic Run</button>
+            <button class="pose-pill" type="button" data-pose="jump">Jump (Jiggle)</button>
+            <button class="pose-pill" type="button" data-pose="squat">Deep Squat (Quads)</button>
+            <button class="pose-pill" type="button" data-pose="kneel">Kneel</button>
+            <button class="pose-pill" type="button" data-pose="bend">Forward Bend</button>
+            <button class="pose-pill" type="button" data-pose="stretch180">180° Leg Stretch</button>
+            <button class="pose-pill" type="button" data-pose="armsUp">Arms Overhead</button>
+            <button class="pose-pill" type="button" data-pose="armsOut">T-Stretch Arms</button>
+          </div>
+        </section>
+
+        <div id="loading-overlay" class="loading-overlay">
+          <div class="loading-card">
+            <div class="loading-spinner" aria-hidden="true"></div>
+            <h2 class="loading-title">Nila Biomechanical Stage</h2>
+            <p id="loading-status" class="loading-sub">Booting Babylon 9 WebGPU / WebGL2 + Havok Physics…</p>
+            <progress id="loading-progress" max="100" value="8"></progress>
+            <div id="loading-safe-actions" class="loading-safe-actions">
+              <button id="btn-safe-webgl" class="btn btn-secondary loading-safe-btn" type="button">
+                Switch to WebGL2 Safe Mode
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside class="studio-drawer" aria-label="Fitting &amp; Biomechanics Controls">
+        <div class="tablist" role="tablist">
+          <button type="button" role="tab" id="tab-boutique" aria-controls="panel-boutique" aria-selected="true">Boutique</button>
+          <button type="button" role="tab" id="tab-shape" aria-controls="panel-shape" aria-selected="false">Shape &amp; Fit</button>
+          <button type="button" role="tab" id="tab-rig" aria-controls="panel-rig" aria-selected="false">Face &amp; Rig</button>
+          <button type="button" role="tab" id="tab-physics" aria-controls="panel-physics" aria-selected="false">Physics</button>
+          <button type="button" role="tab" id="tab-nila-ai" aria-controls="panel-nila-ai" aria-selected="false">AI &amp; VFX</button>
+        </div>
+
+        <div class="drawer-panels">
+          <!-- TAB 1: BOUTIQUE -->
+          <section id="panel-boutique" class="tab-panel" role="tabpanel" aria-labelledby="tab-boutique">
+            <div class="panel-inner">
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Skin-Fit &amp; Editorial Looks</h2>
+                  <span class="section-note">Skinned + Cloth Colliders</span>
+                </div>
+                <div class="look-grid">
+                  <button type="button" class="look-card is-active" data-look="skinfit">
+                    <strong>Skin-Fit Sports Bra &amp; Boyshorts</strong>
+                    <span>Thin-layer sculpted elastane · Athletic hold</span>
+                  </button>
+                  <button type="button" class="look-card" data-look="bra_leggings">
+                    <strong>Sports Bra + Seamless Leggings</strong>
+                    <span>High-waist contoured compression legwear</span>
+                  </button>
+                  <button type="button" class="look-card" data-look="crop_skirt">
+                    <strong>Crop Tee + Pleated Skirt</strong>
+                    <span>Dynamic spring skirt colliding on Havok legs</span>
+                  </button>
+                  <button type="button" class="look-card" data-look="silk_trousers">
+                    <strong>Silk Halter + Wide Trousers</strong>
+                    <span>Draped charmeuse sheen &amp; palazzo flow</span>
+                  </button>
+                  <button type="button" class="look-card" data-look="overshirt">
+                    <strong>Skin-Fit + Open Overshirt</strong>
+                    <span>Layered tailored overshirt over sports core</span>
+                  </button>
+                  <button type="button" class="look-card" data-look="bralette_shorts">
+                    <strong>Crimson Lounge Set</strong>
+                    <span>Soft bralette drape &amp; relaxed boyshorts</span>
+                  </button>
+                  <button type="button" class="look-card" data-look="none">
+                    <strong>Bare Anatomical Preview</strong>
+                    <span>Unobstructed muscle, vein &amp; pore inspection</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Skin-Fit Elastane Dye</h2>
+                  <span class="section-note">Interlock Ribbed Knit</span>
+                </div>
+                <div class="swatch-row">
+                  <button type="button" class="swatch-btn is-active" data-swatch="charcoal" style="background:#211e24" title="Onyx Charcoal"></button>
+                  <button type="button" class="swatch-btn" data-swatch="espresso" style="background:#462e29" title="Deep Espresso"></button>
+                  <button type="button" class="swatch-btn" data-swatch="crimson" style="background:#7a2130" title="Crimson Clay"></button>
+                  <button type="button" class="swatch-btn" data-swatch="cobalt" style="background:#1c315e" title="Midnight Cobalt"></button>
+                  <button type="button" class="swatch-btn" data-swatch="sage" style="background:#2b4735" title="Forest Moss"></button>
+                </div>
+                <div class="chip-grid" style="margin-block-start: 10px;" role="group" aria-label="Garment Weave &amp; Print">
+                  <button type="button" class="chip-btn is-active" data-print="ribbed">Ribbed Knit</button>
+                  <button type="button" class="chip-btn" data-print="lace">Floral Lace</button>
+                  <button type="button" class="chip-btn" data-print="mesh">Diamond Mesh</button>
+                  <button type="button" class="chip-btn" data-print="holo">Iridescent Holo</button>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <h2>Anatomical Metrics &amp; Garment Stress</h2>
+                <dl class="metrics-grid">
+                  <div><dt>Waist</dt><dd id="m-waist">61.0 cm</dd></div>
+                  <div><dt>Hips</dt><dd id="m-hips">101.6 cm</dd></div>
+                  <div><dt>WHR</dt><dd id="m-whr">0.60</dd></div>
+                  <div><dt>Bust</dt><dd id="m-bust">96.5 cm</dd></div>
+                  <div><dt>Thigh</dt><dd id="m-thigh">60.5 cm</dd></div>
+                  <div><dt>Height</dt><dd id="m-height">165 cm</dd></div>
+                  <div><dt>Body Mass</dt><dd id="m-weight">63.0 kg</dd></div>
+                  <div><dt>Tape Ratio</dt><dd id="m-inches">38–24–40</dd></div>
+                </dl>
+                <div class="moment-meter">
+                  <div class="moment-labels">
+                    <span>Active Skin Stretch &amp; Fabric Fit</span>
+                    <span id="moment-label">Taut Athletic Hold</span>
+                  </div>
+                  <div class="moment-bar"><div id="moment-fill" class="moment-fill" style="width: 34%;"></div></div>
+                  <p id="moment-advice" class="moment-advice">Thin-layer elastane hugs ribcage underband &amp; high glute curve with zero sag.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: SHAPE & FIT -->
+          <section id="panel-shape" class="tab-panel" role="tabpanel" aria-labelledby="tab-shape" hidden>
+            <div class="panel-inner">
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Sculpt &amp; Proportion Morphs</h2>
+                  <span class="section-note">165 cm · 63 kg · 38–24–40</span>
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-waist">Waist Pinch</label><output id="o-waist">0.28</output></div>
+                  <input id="s-waist" type="range" min="-0.20" max="1.00" step="0.02" value="0.28" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-hips">Hip Width</label><output id="o-hips">0.30</output></div>
+                  <input id="s-hips" type="range" min="-0.20" max="1.00" step="0.02" value="0.30" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-thighs">Thigh Firmness &amp; Flow</label><output id="o-thighs">0.36</output></div>
+                  <input id="s-thighs" type="range" min="-0.20" max="1.00" step="0.02" value="0.36" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-glutes">Glute Shelf Elevation</label><output id="o-glutes">0.42</output></div>
+                  <input id="s-glutes" type="range" min="-0.20" max="1.00" step="0.02" value="0.42" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-bust">Bust Volume (38D/DD)</label><output id="o-bust">0.36</output></div>
+                  <input id="s-bust" type="range" min="-0.25" max="1.00" step="0.02" value="0.36" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-shoulders">Shoulder &amp; Collarbone Line</label><output id="o-shoulders">0.00</output></div>
+                  <input id="s-shoulders" type="range" min="-0.30" max="0.80" step="0.02" value="0.00" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-tone">Soft Abdominal Tone</label><output id="o-tone">0.22</output></div>
+                  <input id="s-tone" type="range" min="0.00" max="1.25" step="0.02" value="0.22" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-height">Height Scale</label><output id="o-height">1.00x</output></div>
+                  <input id="s-height" type="range" min="0.92" max="1.08" step="0.005" value="1.00" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Folds, Stretch Marks &amp; Kerala Hair</h2>
+                  <span class="section-note">GLSL/WGSL Micro-Relief</span>
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-bust-fold">Under-Bust Crescent &amp; Pendulum</label><output id="o-bust-fold">1.00</output></div>
+                  <input id="s-bust-fold" type="range" min="0.00" max="1.60" step="0.05" value="1.00" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-glute-fold">Under-Butt Gravity Glute Fold</label><output id="o-glute-fold">1.00</output></div>
+                  <input id="s-glute-fold" type="range" min="0.00" max="1.60" step="0.05" value="1.00" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-stretch-marks">Silvery Tension Stretch Marks</label><output id="o-stretch-marks">0.95</output></div>
+                  <input id="s-stretch-marks" type="range" min="0.00" max="1.80" step="0.05" value="0.95" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-vellus-hair">Vellus Peach-Fuzz Body Hair</label><output id="o-vellus-hair">0.95</output></div>
+                  <input id="s-vellus-hair" type="range" min="0.00" max="1.80" step="0.05" value="0.95" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-asymmetry">Natural L/R Anatomical Asymmetry</label><output id="o-asymmetry">1.00</output></div>
+                  <input id="s-asymmetry" type="range" min="0.00" max="1.50" step="0.05" value="1.00" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-humidity-frizz">Kerala Hair Humidity Frizz Halo</label><output id="o-humidity-frizz">0.35</output></div>
+                  <input id="s-humidity-frizz" type="range" min="0.00" max="1.50" step="0.05" value="0.35" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-pore-depth">4K Pore Micro-Relief Bump</label><output id="o-pore-depth">1.05</output></div>
+                  <input id="s-pore-depth" type="range" min="0.20" max="2.00" step="0.05" value="1.05" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Puter.js AI Auto-Sculpt &amp; Git Safety</h2>
+                  <span class="section-note" id="ai-commit-count">1 Commit (v0)</span>
+                </div>
+                <div class="chip-grid" style="margin-block-end: 8px;">
+                  <button type="button" id="btn-load-master-spec" class="chip-btn is-active" data-aisculpt="master-spec">Nila 38-24-40 Master</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Bare anatomical preview nip curve butt folds glute folds pores hairs">Bare Folds &amp; Nip</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Athletic toned dancer waist and sculpted glute shelf">Athletic Dancer</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Soft curvy slim-thick hourglass with high humidity Kerala waves">Slim-Thick + Humid</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Invalid extreme anatomy rollback test">Test Rollback</button>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:6px; margin-block-end:8px;">
+                  <textarea id="ai-sculpt-prompt" rows="4" placeholder="Paste Nila anatomical spec or tuning command…" style="width:100%; min-width:0; padding:8px 10px; border-radius:6px; border:1px solid var(--border-hairline); background:var(--bg-subtle); color:var(--ink-primary); font-size:11.5px; line-height:1.38; resize:vertical;">Build Nila 165 cm 63 kg 38-24-40 soft hourglass: narrow ribcage, softly toned abdomen, wide rounded pelvis, 38D/DD teardrop pendulum with 6 cm dusky rose-brown areolas, ~20 deg button nipples, under-bust crescent fold, full glutes with gravity under-butt folds and touching upper thighs, occipital protrusion, Kerala humid black waves and baby hairs, porcelain pores, silvery stretch marks, right-hip +2.5 mm asymmetry, and 7 canonical moles.</textarea>
+                  <button id="btn-ai-sculpt" type="button" class="btn btn-primary" style="padding:7px 12px; font-size:12px;">Execute AI Sculpt Command</button>
+                </div>
+                <div class="chip-grid">
+                  <button id="btn-ai-commit" type="button" class="btn btn-secondary">Commit Snapshot</button>
+                  <button id="btn-ai-rollback" type="button" class="btn btn-secondary">Rollback Last</button>
+                  <button id="btn-puter-cloud" type="button" class="btn btn-ghost">Puter Cloud AI</button>
+                </div>
+                <div class="touch-zone-card" style="margin-block-start:8px;">
+                  <div class="touch-zone-row"><span>Engine</span><strong id="ai-engine-name">Puter Biomech Rule Engine</strong></div>
+                  <div class="touch-zone-row"><span>Profile</span><strong id="ai-mass-chip">63.0 kg · Folds 1.00x · WHR 0.60</strong></div>
+                  <div class="touch-zone-row"><span>Validation</span><strong id="ai-sculpt-status">Baseline Verified Anatomy (v0)</strong></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3: FACE & RIG -->
+          <section id="panel-rig" class="tab-panel" role="tabpanel" aria-labelledby="tab-rig" hidden>
+            <div class="panel-inner">
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>ARKit Expression, Lips &amp; Tongue</h2>
+                  <span class="section-note">51 Face Morphs</span>
+                </div>
+                <div class="chip-grid">
+                  <button type="button" class="chip-btn is-active" data-exp="shy">Innocent Half-Smile</button>
+                  <button type="button" class="chip-btn" data-exp="confident">Confident</button>
+                  <button type="button" class="chip-btn" data-exp="happy">Warm Smile</button>
+                  <button type="button" class="chip-btn" data-exp="tongue">Playful Tongue</button>
+                  <button type="button" class="chip-btn" data-exp="neutral">Neutral</button>
+                </div>
+
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-jaw">Jaw Open</label><output id="o-jaw">Auto</output></div>
+                  <input id="s-jaw" type="range" min="0" max="1" step="0.02" value="0.03" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-tongue">Tongue Extension</label><output id="o-tongue">Auto</output></div>
+                  <input id="s-tongue" type="range" min="0" max="1" step="0.02" value="0.0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="s-smile">Lip Smile</label><output id="o-smile">Auto</output></div>
+                  <input id="s-smile" type="range" min="0" max="1" step="0.02" value="0.40" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>52-Joint Articulation Controls</h2>
+                  <span class="section-note">Pumps Live Muscles</span>
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-head-pitch">Head Nod</label><output id="oj-head-pitch">0.00</output></div>
+                  <input id="j-head-pitch" type="range" min="-0.60" max="0.60" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-head-yaw">Head Turn</label><output id="oj-head-yaw">0.00</output></div>
+                  <input id="j-head-yaw" type="range" min="-0.85" max="0.85" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-spine">Torso Flex / Bow</label><output id="oj-spine">0.00</output></div>
+                  <input id="j-spine" type="range" min="-0.55" max="0.95" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-arm-l">Left Shoulder Raise</label><output id="oj-arm-l">0.00</output></div>
+                  <input id="j-arm-l" type="range" min="-0.40" max="2.55" step="0.03" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-elbow-l">Left Elbow Flex (Bicep Pump)</label><output id="oj-elbow-l">0.00</output></div>
+                  <input id="j-elbow-l" type="range" min="0" max="2.20" step="0.03" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-arm-r">Right Shoulder Raise</label><output id="oj-arm-r">0.00</output></div>
+                  <input id="j-arm-r" type="range" min="-0.40" max="2.55" step="0.03" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-elbow-r">Right Elbow Flex (Bicep Pump)</label><output id="oj-elbow-r">0.00</output></div>
+                  <input id="j-elbow-r" type="range" min="0" max="2.20" step="0.03" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-hip-l">Left Hip Flex (Quad/Glute)</label><output id="oj-hip-l">0.00</output></div>
+                  <input id="j-hip-l" type="range" min="-0.45" max="1.65" step="0.03" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-knee-l">Left Knee Bend (Patella Stretch)</label><output id="oj-knee-l">0.00</output></div>
+                  <input id="j-knee-l" type="range" min="0" max="2.10" step="0.03" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-fingers">All 30 Finger Joints Curl</label><output id="oj-fingers">0.14</output></div>
+                  <input id="j-fingers" type="range" min="0" max="1.15" step="0.02" value="0.14" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-clavicle">Clavicle Elevation</label><output id="oj-clavicle">0.00</output></div>
+                  <input id="j-clavicle" type="range" min="-0.25" max="0.32" step="0.01" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-wrist">Wrist Flexion L/R</label><output id="oj-wrist">0.00</output></div>
+                  <input id="j-wrist" type="range" min="-0.85" max="0.85" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-ankle">Ankle Dorsiflexion L/R</label><output id="oj-ankle">0.00</output></div>
+                  <input id="j-ankle" type="range" min="-0.72" max="0.78" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-toe">Toe-Off Arch Curl L/R</label><output id="oj-toe">0.00</output></div>
+                  <input id="j-toe" type="range" min="-0.78" max="0.52" step="0.02" value="0" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Real Human Behavioral Engine</h2>
+                  <span class="section-note">Autonomic Micro-Life</span>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Autonomic Behavioral Micro-Movements">
+                  <button type="button" class="chip-btn is-active" data-life="saccades" aria-pressed="true">Eye Saccades</button>
+                  <button type="button" class="chip-btn is-active" data-life="doubleBlink" aria-pressed="true">Natural Double-Blink</button>
+                  <button type="button" class="chip-btn is-active" data-life="breathing" aria-pressed="true">Rib Breathing</button>
+                  <button type="button" class="chip-btn is-active" data-life="weightShift" aria-pressed="true">Balance Sway</button>
+                  <button type="button" class="chip-btn is-active" data-life="hairPendulum" aria-pressed="true">Hair Pendulum</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: PHYSICS & SKIN -->
+          <section id="panel-physics" class="tab-panel" role="tabpanel" aria-labelledby="tab-physics" hidden>
+            <div class="panel-inner">
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Live Muscle Activation Readout</h2>
+                  <span class="section-note">Real Joint Tension</span>
+                </div>
+                <div class="muscle-bars">
+                  <div class="m-bar-row"><span>Biceps L/R</span><div class="m-track"><div id="bar-biceps" class="m-fill"></div></div><strong id="pct-biceps">14%</strong></div>
+                  <div class="m-bar-row"><span>Deltoids &amp; Traps</span><div class="m-track"><div id="bar-delts" class="m-fill"></div></div><strong id="pct-delts">15%</strong></div>
+                  <div class="m-bar-row"><span>Rectus Core</span><div class="m-track"><div id="bar-core" class="m-fill"></div></div><strong id="pct-core">24%</strong></div>
+                  <div class="m-bar-row"><span>Gluteus Med/Max</span><div class="m-track"><div id="bar-glutes" class="m-fill"></div></div><strong id="pct-glutes">22%</strong></div>
+                  <div class="m-bar-row"><span>Quadriceps</span><div class="m-track"><div id="bar-quads" class="m-fill"></div></div><strong id="pct-quads">20%</strong></div>
+                  <div class="m-bar-row"><span>Skin Joint Stretch</span><div class="m-track"><div id="bar-stretch" class="m-fill accent"></div></div><strong id="pct-stretch">16%</strong></div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Babylon Shader &amp; Havok Parameters</h2>
+                  <span class="section-note">GLSL + WGSL Live</span>
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-muscle-gain">Muscle Contraction Gain</label><output id="op-muscle-gain">1.05x</output></div>
+                  <input id="p-muscle-gain" type="range" min="0" max="2.0" step="0.05" value="1.05" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-stretch-gain">Skin Stretch Response</label><output id="op-stretch-gain">1.10x</output></div>
+                  <input id="p-stretch-gain" type="range" min="0" max="2.0" step="0.05" value="1.10" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-crease-gain">Joint Compression Creases</label><output id="op-crease-gain">1.05x</output></div>
+                  <input id="p-crease-gain" type="range" min="0" max="2.0" step="0.05" value="1.05" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-vein-gain">Subcutaneous Vein Relief</label><output id="op-vein-gain">0.85x</output></div>
+                  <input id="p-vein-gain" type="range" min="0" max="2.0" step="0.05" value="0.85" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-flush-gain">Capillary Blood Flush</label><output id="op-flush-gain">0.90x</output></div>
+                  <input id="p-flush-gain" type="range" min="0" max="2.0" step="0.05" value="0.90" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-sss">Subsurface Scattering / Translucency</label><output id="op-sss">0.48</output></div>
+                  <input id="p-sss" type="range" min="0" max="1.0" step="0.02" value="0.48" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-pores">4K Pores &amp; Micro-Detail Normal</label><output id="op-pores">1.12</output></div>
+                  <input id="p-pores" type="range" min="0.2" max="2.2" step="0.05" value="1.12" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-peach">Peach-Fuzz Sheen Halo</label><output id="op-peach">0.22</output></div>
+                  <input id="p-peach" type="range" min="0" max="0.8" step="0.02" value="0.22" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-oil">Coat Gloss / Sweat Wetness</label><output id="op-oil">0.00</output></div>
+                  <input id="p-oil" type="range" min="0" max="0.65" step="0.02" value="0.00" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-elastic">Havok Soft-Tissue Elasticity</label><output id="op-elastic">1.00x</output></div>
+                  <input id="p-elastic" type="range" min="0.25" max="1.85" step="0.05" value="1.00" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-jiggle-damp">Boink Rebound Damping</label><output id="op-jiggle-damp">0.85</output></div>
+                  <input id="p-jiggle-damp" type="range" min="0.25" max="1.65" step="0.05" value="0.85" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-touch-radius">Touch Grab Radius</label><output id="op-touch-radius">0.13 m</output></div>
+                  <input id="p-touch-radius" type="range" min="0.06" max="0.22" step="0.01" value="0.13" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-strain-gain">Stress Isoline Contrast</label><output id="op-strain-gain">1.25x</output></div>
+                  <input id="p-strain-gain" type="range" min="0.40" max="2.60" step="0.05" value="1.25" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-laxity">Ligament Laxity</label><output id="op-laxity">0.42</output></div>
+                  <input id="p-laxity" type="range" min="0.00" max="1.00" step="0.02" value="0.42" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-support">Garment Support Lift</label><output id="op-support">0.55</output></div>
+                  <input id="p-support" type="range" min="0.00" max="1.00" step="0.02" value="0.55" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-gather">Cleavage Gathering</label><output id="op-gather">0.45</output></div>
+                  <input id="p-gather" type="range" min="0.00" max="1.00" step="0.02" value="0.45" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Touch Gestures &amp; Gravity Impulses</h2>
+                  <span class="section-note" id="touch-boinks-badge">0 Boinks · 2.08 Hz</span>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Touch Gesture Tool">
+                  <button type="button" class="chip-btn is-active" data-gesture="pull">Pull / Grab</button>
+                  <button type="button" class="chip-btn" data-gesture="finger">Finger Poke</button>
+                  <button type="button" class="chip-btn" data-gesture="palm">Palm Squeeze</button>
+                  <button type="button" class="chip-btn" data-gesture="pinch">Pinch Lift</button>
+                  <button type="button" class="chip-btn" data-gesture="slap">Slap Impact</button>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Gravity Vector Orientation" style="margin-block-start: 8px;">
+                  <button type="button" class="chip-btn is-active" data-gravity="stand">Stand (1G)</button>
+                  <button type="button" class="chip-btn" data-gravity="supine">Supine</button>
+                  <button type="button" class="chip-btn" data-gravity="prone">Prone</button>
+                  <button type="button" class="chip-btn" data-gravity="zeroG">0G Float</button>
+                </div>
+                <div class="chip-grid" style="margin-block-start: 8px;">
+                  <button id="btn-hop-impulse" type="button" class="btn btn-secondary">Landing Impulse</button>
+                  <button id="btn-shake-impulse" type="button" class="btn btn-secondary">Lateral Impulse</button>
+                  <button id="btn-oil-glow" type="button" class="btn btn-secondary" aria-pressed="false">Oil / Sweat Glow</button>
+                </div>
+                <div class="shake-pad-wrap" style="margin-block-start: 10px;">
+                  <div id="shake-pad" class="shake-pad" role="slider" aria-label="2D Drag-to-Shake Force Pad" tabindex="0">
+                    <div id="shake-pad-dot" class="shake-pad-dot"></div>
+                  </div>
+                  <div class="shake-pad-meta">
+                    <span><strong>Drag to Shake Pad</strong> — continuous 2D acceleration into FEM solver</span>
+                    <button id="btn-accel-toggle" class="chip-btn" type="button" aria-pressed="false">Mobile Sensor: Off</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Touch Zone &amp; Fat Compliance</h2>
+                  <span class="section-note" id="touch-waves-badge">0 Waves Active</span>
+                </div>
+                <div class="touch-zone-card">
+                  <div class="touch-zone-row"><span>Zone</span><strong id="touch-zone-name">Ready (Bust / Glute / Thigh / Cheek)</strong></div>
+                  <div class="touch-zone-row"><span>Softness Compliance</span><strong id="touch-zone-comp">--</strong></div>
+                  <div class="touch-zone-row"><span>Resonant Bounce</span><strong id="touch-bounce-hz">2.08 Hz · 0 Boinks</strong></div>
+                  <div class="touch-zone-row"><span>Volume Conserved</span><strong id="touch-volume-cc">534.2 / 534.2 cc</strong></div>
+                  <div class="touch-zone-row"><span>Nipple / Upper dY</span><strong id="touch-dy-readout">0.0 / 0.0 mm</strong></div>
+                  <div class="touch-zone-row"><span>NatuPy 5-DoF FEM</span><strong id="touch-natupy-readout">Sports Hold · 0.0 mm</strong></div>
+                  <div class="touch-zone-row"><span>NeDO Neckline Gap</span><strong id="touch-nedo-readout">Sides 2.36 mm · Mid 16.17 mm</strong></div>
+                  <div class="touch-zone-row"><span>Active Look Mode</span><strong id="touch-look-name">Studio PBR</strong></div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <h2>Architecture &amp; Havok Verification</h2>
+                <ul class="physics-notes">
+                  <li><strong>Engine:</strong> Babylon.js 9 (auto WebGPU WGSL on Windows GPU / WebGL2 GLSL fallback).</li>
+                  <li><strong>NatuPy FEM (MIT):</strong> Reduced-order 5-DoF adult breast dynamics (none / bra / sports / bikini) driven by thorax acceleration &amp; arm swing.</li>
+                  <li><strong>NeDO Cloth Gap:</strong> Independent lateral strap lock (2.36 mm) vs sternum bridge slack (16.17 mm) with intra-iteration skin clamp.</li>
+                  <li><strong>Havok Physics V2:</strong> 14 articulated skeleton capsule colliders + 15 6DoF full-body spring soft-tissue nodes.</li>
+                  <li><strong>Skin Photophysics:</strong> 4K Albedo, Normal Pores, Cavity AO, Regional Velvet/T-Zone Roughness, SubSurface SSS &amp; Vellus Sheen.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: NILA AI, VOICE, SOUL MEMORY & GTA-6 VFX -->
+          <section id="panel-nila-ai" class="tab-panel" role="tabpanel" aria-labelledby="tab-nila-ai" hidden>
+            <div class="panel-inner">
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>GTA-6 Hyper-Realism Auto-Enhancer</h2>
+                  <span class="section-note" id="realism-score-val">92%</span>
+                </div>
+                <div class="m-track" style="block-size:9px; margin-block-end:8px;">
+                  <div id="realism-score-bar" class="m-fill accent" style="inline-size:92%;"></div>
+                </div>
+                <div class="chip-grid" style="margin-block-end:8px;">
+                  <button id="btn-realism-toggle" type="button" class="btn btn-primary" aria-pressed="false">
+                    Auto-Enhance Loop (Infinite)
+                  </button>
+                  <button id="btn-realism-step" type="button" class="btn btn-secondary">
+                    Step +1 Upgrade
+                  </button>
+                </div>
+                <div class="touch-zone-card">
+                  <div class="touch-zone-row"><span>Refiner Engine</span><strong id="realism-engine-name">Puter AI + Photophysics</strong></div>
+                  <div class="touch-zone-row"><span>Loop Status</span><strong id="realism-status-text">Ready</strong></div>
+                  <div class="touch-zone-row"><span>Passes / Retries</span><strong id="realism-pass-meta">0 Passes · 0 Quota Waits</strong></div>
+                  <div class="touch-zone-row"><span>Dermal / Ocular / Hair</span><strong id="realism-pillar-top">--</strong></div>
+                  <div class="touch-zone-row"><span>FEM / VFX / Life / WHR</span><strong id="realism-pillar-bot">--</strong></div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>GTA-6 Cinema Lighting &amp; VFX</h2>
+                  <span class="section-note">Real-Time Post &amp; Cuticle</span>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Cinematic Lighting Presets">
+                  <button type="button" class="chip-btn is-active" data-vfx-preset="gta6">GTA-6 Cinema</button>
+                  <button type="button" class="chip-btn" data-vfx-preset="golden_hour">Golden Hour</button>
+                  <button type="button" class="chip-btn" data-vfx-preset="editorial">Editorial Studio</button>
+                  <button type="button" class="chip-btn" data-vfx-preset="rain_neon">Monsoon Neon</button>
+                </div>
+                <div class="chip-grid" style="margin-block-start:8px; margin-block-end:8px;">
+                  <button id="btn-vfx-particles" type="button" class="chip-btn is-active" aria-pressed="true">Rim Dust Motes: On</button>
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-exposure">ACES Cinema Exposure</label><output id="ov-exposure">1.18</output></div>
+                  <input id="v-exposure" type="range" min="0.75" max="1.65" step="0.02" value="1.18" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-contrast">Tone Contrast</label><output id="ov-contrast">1.18</output></div>
+                  <input id="v-contrast" type="range" min="0.85" max="1.55" step="0.02" value="1.18" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-hair-gloss">Hair Kajiya-Kay Gloss</label><output id="ov-hair-gloss">0.86</output></div>
+                  <input id="v-hair-gloss" type="range" min="0.25" max="1.50" step="0.03" value="0.86" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-eye-wet">Cornea Tear-Film Specular</label><output id="ov-eye-wet">0.24</output></div>
+                  <input id="v-eye-wet" type="range" min="0.08" max="0.80" step="0.02" value="0.24" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Nila Soul, Voice &amp; Live Memory</h2>
+                  <span class="section-note" id="memory-bond-badge">Bond 42%</span>
+                </div>
+                <div class="touch-zone-card" style="margin-block-end:8px;">
+                  <div class="touch-zone-row"><span>Identity</span><strong>Nila (Zahiris) · Kerala / Anglo-Indian</strong></div>
+                  <div class="touch-zone-row"><span>Current Mood</span><strong id="memory-mood-val">playful-warm</strong></div>
+                  <div class="touch-zone-row"><span>Remembered Name</span><strong id="memory-user-name">Friend (Unset)</strong></div>
+                  <div class="touch-zone-row"><span>Voice / Lip-Sync</span><strong id="voice-backend-val">Ready (51 ARKit Morphs)</strong></div>
+                </div>
+                <div class="section-head" style="margin-block-start:6px;">
+                  <span class="dock-label">Learned Facts &amp; Preferences</span>
+                  <button id="btn-reset-memory" type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;">Reset Memory</button>
+                </div>
+                <ul id="memory-facts-list" class="physics-notes" style="margin-block-end:10px;"></ul>
+                <div class="section-head">
+                  <span class="dock-label">Conversation Transcript</span>
+                </div>
+                <div id="memory-chat-log" class="memory-chat-log"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+  </body>
+</html>

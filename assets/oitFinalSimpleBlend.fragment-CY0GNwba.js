@@ -1,0 +1,3 @@
+import{n}from"./rolldown-runtime-3_BB9ymo.js";import{Ah as t,jh as e}from"./index-BlD5iKAZ.js";var r,i,a;n((()=>{e(),r=`oitFinalSimpleBlendPixelShader`,i=`var uFrontColor: texture_2d<f32>;@fragment
+fn main(input: FragmentInputs)->FragmentOutputs {var fragCoord: vec2i=vec2i(fragmentInputs.position.xy);var frontColor: vec4f=textureLoad(uFrontColor,fragCoord,0);fragmentOutputs.color=frontColor;}
+`,t.ShadersStoreWGSL[r]||(t.ShadersStoreWGSL[r]=i),a={name:r,shader:i}}))();export{a as oitFinalSimpleBlendPixelShaderWGSL};
