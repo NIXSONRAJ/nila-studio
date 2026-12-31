@@ -37,9 +37,9 @@ android {
         jvmTarget = "17"
     }
 
-    // Keep large 3D model, Havok WASM, and physics tables uncompressed for instant AssetManager streaming
+    // Keep WebAssembly, JSON, and bitmap assets uncompressed; allow GLB deflate compression so APK stays compact (~68 MB)
     androidResources {
-        noCompress += listOf("glb", "wasm", "json", "png", "ktx2", "webp")
+        noCompress += listOf("wasm", "json", "png", "ktx2", "webp")
     }
 
     packaging {
