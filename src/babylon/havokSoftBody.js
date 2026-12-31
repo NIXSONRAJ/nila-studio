@@ -141,7 +141,16 @@ export class HavokBiomechPhysics {
       boinkCount: 0,
       softNodesCount: 0,
       colliderCount: 0,
+      natupy: {
+        condition: "sports",
+        n3MmL: [0, 0, 0],
+        n3MmR: [0, 0, 0],
+        maxAmpMm: 0,
+        armSwing: 0,
+        liftVsNoneMm: 9.6,
+      },
     };
+    this.natupy = null;
 
     // 4-slot independent underdamped 3D spring wave bank (Booboink-style multi-zone grab & boink)
     this._waves = Array.from({ length: 4 }, (_, i) => ({
@@ -163,6 +172,13 @@ export class HavokBiomechPhysics {
     this._nextSlot = 0;
     this._activeWave = null;
     this._lastClient = null;
+  }
+
+  attachNatuPy(solver) {
+    this.natupy = solver;
+    if (this.natupy && this.ctrl?.garmentType) {
+      this.natupy.setCondition(this.ctrl.garmentType);
+    }
   }
 
   async init() {
@@ -343,10 +359,16 @@ export class HavokBiomechPhysics {
   setSoftness(factor) {
     this.softnessFactor = Math.max(0.25, Math.min(2.2, factor));
     this.uniformState.optics.w = this.softnessFactor;
+    if (this.natupy) {
+      this.natupy.tune({ softness: 1.0 + Math.max(0, this.softnessFactor - 0.75) * 0.8 });
+    }
   }
 
   setJiggleDamping(dampingFactor) {
     this.jiggleDamping = Math.max(0.25, Math.min(1.8, dampingFactor));
+    if (this.natupy) {
+      this.natupy.tune({ damping: Math.max(0.25, Math.min(1.0, this.jiggleDamping)) });
+    }
   }
 
   setTouchRadius(rad) {
@@ -361,6 +383,10 @@ export class HavokBiomechPhysics {
 
   triggerHop() {
     this.telemetry.boinkCount++;
+    if (this.natupy) {
+      this.natupy.left.applyExternalImpulse([0.04, -0.85 * this.softnessFactor, 0.25], 0.04);
+      this.natupy.right.applyExternalImpulse([-0.04, -0.85 * this.softnessFactor, 0.25], 0.04);
+    }
     if (this.ready) {
       for (const sn of this.softNodes) {
         const weight = 0.65 + (sn.spec.compliance || 0.7) * 0.9;
@@ -391,6 +417,10 @@ export class HavokBiomechPhysics {
 
   triggerShake() {
     this.telemetry.boinkCount++;
+    if (this.natupy) {
+      this.natupy.left.applyExternalImpulse([0.75 * this.softnessFactor, -0.15, 0.25], 0.04);
+      this.natupy.right.applyExternalImpulse([0.75 * this.softnessFactor, 0.15, -0.25], 0.04);
+    }
     if (this.ready) {
       for (let i = 0; i < this.softNodes.length; i++) {
         const sn = this.softNodes[i];
@@ -499,6 +529,12 @@ export class HavokBiomechPhysics {
     this.telemetry.touchZoneLabel = this._describeZone(hitPoint);
     this.telemetry.boinkCount++;
 
+    if (this.natupy && hitPoint.y > 1.10 && hitPoint.y < 1.32 && hitPoint.z > 0.02 && Math.abs(hitPoint.x) < 0.18) {
+      const sign = mode === "pinch" ? 1.0 : mode === "slap" ? -2.4 : -1.1;
+      const sideM = hitPoint.x >= 0 ? this.natupy.left : this.natupy.right;
+      sideM.applyExternalImpulse([n.x * sign * 0.9, (n.y * sign - 0.35) * 0.9, n.z * sign * 0.9], 0.04);
+    }
+
     // Physical Havok impulse onto nearest dynamic soft-body spring nodes
     if (this.ready && this.softNodes.length) {
       const sign = mode === "pinch" ? 1.0 : mode === "slap" ? -2.2 : -1.0;
@@ -540,6 +576,11 @@ export class HavokBiomechPhysics {
         slot.targetDisp.scaleInPlace(maxStretch / len);
       }
       slot.energy = 1.0;
+
+      if (this.natupy && slot.anchor.y > 1.10 && slot.anchor.y < 1.32 && slot.anchor.z > 0.02 && Math.abs(slot.anchor.x) < 0.18) {
+        const sideM = slot.anchor.x >= 0 ? this.natupy.left : this.natupy.right;
+        sideM.applyExternalImpulse([deltaWorld.x * 26.0, deltaWorld.y * 26.0, deltaWorld.z * 26.0], 0.03);
+      }
 
       // Apply continuous Havok spring traction to matching body regions
       if (this.ready) {
@@ -665,6 +706,34 @@ export class HavokBiomechPhysics {
         } else if (id === "cheekL" || id === "cheekR") {
           cheek += clamp(diff.y * 1.1 * this.softnessFactor, 0.010) * 0.5;
         }
+      }
+    }
+
+    if (this.natupy && this.ctrl?.tnByName) {
+      const sp2 = this.ctrl.tnByName.get("mixamorigSpine2");
+      if (sp2) {
+        sp2.computeWorldMatrix(false);
+        const wm = sp2.getWorldMatrix();
+        const sc = new Vector3();
+        const q = new Quaternion();
+        const pos = new Vector3();
+        wm.decompose(sc, q, pos);
+        const armLE = this.ctrl.currentEuler.get("mixamorigLeftArm") || [0, 0, 0];
+        const armRE = this.ctrl.currentEuler.get("mixamorigRightArm") || [0, 0, 0];
+        const armLDeg = (-armLE[0] + 0.15) * 57.2958;
+        const armRDeg = (-armRE[0] + 0.15) * 57.2958;
+        const nRes = this.natupy.stepFromThorax(safeDt, pos, q, armLDeg, armRDeg);
+        this.telemetry.natupy = nRes.metrics;
+        const clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
+        const femGain = 0.92 * this.softnessFactor;
+        const npLY = clamp(nRes.dispL.N3[1] * femGain + nRes.dispL.M3[1] * 0.35 * femGain, 0.036);
+        const npLZ = clamp(nRes.dispL.N3[2] * femGain + nRes.dispL.B3[2] * 0.25 * femGain, 0.030);
+        const npRY = clamp(nRes.dispR.N3[1] * femGain + nRes.dispR.M3[1] * 0.35 * femGain, 0.036);
+        const npRZ = clamp(nRes.dispR.N3[2] * femGain + nRes.dispR.B3[2] * 0.25 * femGain, 0.030);
+        bustLY = clamp(bustLY * 0.28 + npLY, 0.038);
+        bustLZ = clamp(bustLZ * 0.28 + npLZ, 0.032);
+        bustRY = clamp(bustRY * 0.28 + npRY, 0.038);
+        bustRZ = clamp(bustRZ * 0.28 + npRZ, 0.032);
       }
     }
 

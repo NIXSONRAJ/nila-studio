@@ -67,11 +67,17 @@ function createWovenTextures(scene, baseRgb, warpDensity = 54, weftDensity = 54)
   return { albedoTex, normalTex };
 }
 
+function smoothstep01(a, b, x) {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
- * Slices a skinned garment mesh directly off Nila's sculpted Fitted body mesh,
- * preserving bone weights and cloning live body/muscle morph targets.
+ * Slices a contour-smooth skinned garment mesh directly along sdfFn(x,y,z) <= 0,
+ * preserving bone weights, cloning body/muscle morph targets, smoothing boundary loops,
+ * and precomputing NeDO-style directional neck-gap metadata (2.36mm sides vs 16.17mm middle).
  */
-function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, name, predicateFn, offsetFn, matOpts) {
+function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, name, sdfFn, offsetFn, matOpts) {
   const pos = bodyMesh.getVerticesData(VertexBuffer.PositionKind);
   const norm = bodyMesh.getVerticesData(VertexBuffer.NormalKind);
   const jIdx = bodyMesh.getVerticesData(VertexBuffer.MatricesIndicesKind);
@@ -80,65 +86,181 @@ function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, nam
   if (!pos || !norm || !jIdx || !jW || !rawIdx) return null;
 
   const vCount = pos.length / 3;
-  const keepV = new Uint8Array(vCount);
+  const sdf = new Float32Array(vCount);
   for (let i = 0; i < vCount; i++) {
-    keepV[i] = predicateFn(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) ? 1 : 0;
+    sdf[i] = sdfFn(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], i);
   }
 
-  const remap = new Int32Array(vCount).fill(-1);
-  const revOrig = [];
+  const origToNew = new Int32Array(vCount).fill(-1);
+  const edgeToNew = new Map();
   const outPos = [];
   const outNorm = [];
   const outUv = [];
   const outJIdx = [];
   const outJW = [];
+  const outSdf = [];
   const outIndices = [];
+  const isEdgeVert = [];
+  // Track origin blend (vA, vB, t) so morph targets interpolate identically across sliced boundaries!
+  const vOrigins = [];
+
+  const pushVert = (px, py, pz, nx, ny, nz, sVal, origTuple, isBnd) => {
+    const idx = outSdf.length;
+    const off = offsetFn(px, py, pz);
+    const dx = typeof off === "number" ? nx * off : off[0];
+    const dy = typeof off === "number" ? ny * off : off[1];
+    const dz = typeof off === "number" ? nz * off : off[2];
+    outPos.push(px + dx, py + dy, pz + dz);
+    outNorm.push(nx, ny, nz);
+    const ang = Math.atan2(px, pz) / (Math.PI * 2) + 0.5;
+    outUv.push(ang * 5.0, (py - 0.1) * 4.5);
+    outSdf.push(sVal);
+    isEdgeVert.push(isBnd ? 1 : 0);
+    vOrigins.push(origTuple);
+    return idx;
+  };
+
+  const getOrig = (vi) => {
+    if (origToNew[vi] !== -1) return origToNew[vi];
+    const idx = pushVert(
+      pos[vi * 3], pos[vi * 3 + 1], pos[vi * 3 + 2],
+      norm[vi * 3], norm[vi * 3 + 1], norm[vi * 3 + 2],
+      sdf[vi], [vi, vi, 0.0], false
+    );
+    outJIdx.push(jIdx[vi * 4], jIdx[vi * 4 + 1], jIdx[vi * 4 + 2], jIdx[vi * 4 + 3]);
+    outJW.push(jW[vi * 4], jW[vi * 4 + 1], jW[vi * 4 + 2], jW[vi * 4 + 3]);
+    origToNew[vi] = idx;
+    return idx;
+  };
+
+  const getEdge = (va, vb) => {
+    const k = va < vb ? `${va}_${vb}` : `${vb}_${va}`;
+    if (edgeToNew.has(k)) return edgeToNew.get(k);
+    const sa = sdf[va];
+    const sb = sdf[vb];
+    const den = sa - sb;
+    const t = Math.abs(den) < 1e-8 ? 0.5 : Math.max(0, Math.min(1, sa / den));
+    const px = pos[va * 3] * (1 - t) + pos[vb * 3] * t;
+    const py = pos[va * 3 + 1] * (1 - t) + pos[vb * 3 + 1] * t;
+    const pz = pos[va * 3 + 2] * (1 - t) + pos[vb * 3 + 2] * t;
+    let nx = norm[va * 3] * (1 - t) + norm[vb * 3] * t;
+    let ny = norm[va * 3 + 1] * (1 - t) + norm[vb * 3 + 1] * t;
+    let nz = norm[va * 3 + 2] * (1 - t) + norm[vb * 3 + 2] * t;
+    const nLen = Math.hypot(nx, ny, nz) || 1;
+    nx /= nLen; ny /= nLen; nz /= nLen;
+    const idx = pushVert(px, py, pz, nx, ny, nz, 0.0, [va, vb, t], true);
+    const pickV = t < 0.5 ? va : vb;
+    outJIdx.push(jIdx[pickV * 4], jIdx[pickV * 4 + 1], jIdx[pickV * 4 + 2], jIdx[pickV * 4 + 3]);
+    outJW.push(jW[pickV * 4], jW[pickV * 4 + 1], jW[pickV * 4 + 2], jW[pickV * 4 + 3]);
+    edgeToNew.set(k, idx);
+    return idx;
+  };
 
   for (let t = 0; t < rawIdx.length; t += 3) {
-    const a = rawIdx[t];
-    const b = rawIdx[t + 1];
-    const c = rawIdx[t + 2];
-    if (!keepV[a] || !keepV[b] || !keepV[c]) continue;
-
-    for (const v of [a, b, c]) {
-      if (remap[v] === -1) {
-        remap[v] = revOrig.length;
-        revOrig.push(v);
-        const x = pos[v * 3];
-        const y = pos[v * 3 + 1];
-        const z = pos[v * 3 + 2];
-        const nx = norm[v * 3];
-        const ny = norm[v * 3 + 1];
-        const nz = norm[v * 3 + 2];
-        const off = offsetFn(x, y, z);
-        const dx = typeof off === "number" ? nx * off : off[0];
-        const dy = typeof off === "number" ? ny * off : off[1];
-        const dz = typeof off === "number" ? nz * off : off[2];
-        outPos.push(x + dx, y + dy, z + dz);
-        outNorm.push(nx, ny, nz);
-        const ang = Math.atan2(x, z) / (Math.PI * 2) + 0.5;
-        outUv.push(ang * 4.5, (y - 0.1) * 4.0);
-        outJIdx.push(jIdx[v * 4], jIdx[v * 4 + 1], jIdx[v * 4 + 2], jIdx[v * 4 + 3]);
-        outJW.push(jW[v * 4], jW[v * 4 + 1], jW[v * 4 + 2], jW[v * 4 + 3]);
-      }
-      outIndices.push(remap[v]);
+    let a = rawIdx[t];
+    let b = rawIdx[t + 1];
+    let c = rawIdx[t + 2];
+    const inA = sdf[a] <= 0;
+    const inB = sdf[b] <= 0;
+    const inC = sdf[c] <= 0;
+    const cnt = (inA ? 1 : 0) + (inB ? 1 : 0) + (inC ? 1 : 0);
+    if (cnt === 0) continue;
+    if (cnt === 3) {
+      outIndices.push(getOrig(a), getOrig(b), getOrig(c));
+    } else if (cnt === 1) {
+      if (inB) [a, b, c] = [b, c, a];
+      else if (inC) [a, b, c] = [c, a, b];
+      outIndices.push(getOrig(a), getEdge(a, b), getEdge(a, c));
+    } else {
+      if (!inA) [a, b, c] = [b, c, a];
+      else if (!inB) [a, b, c] = [c, a, b];
+      const v0 = getOrig(a);
+      const v1 = getOrig(b);
+      const e02 = getEdge(a, c);
+      const e12 = getEdge(b, c);
+      outIndices.push(v0, v1, e12, v0, e12, e02);
     }
   }
 
   if (outIndices.length === 0) return null;
 
+  const outCount = outSdf.length;
+  // 2-pass Taubin-style boundary-only smoothing removes jagged zero-crossing sliver steps
+  const bndAdj = Array.from({ length: outCount }, () => []);
+  for (let t = 0; t < outIndices.length; t += 3) {
+    const tri = [outIndices[t], outIndices[t + 1], outIndices[t + 2]];
+    for (let e = 0; e < 3; e++) {
+      const u = tri[e];
+      const w = tri[(e + 1) % 3];
+      if (isEdgeVert[u] && isEdgeVert[w]) {
+        bndAdj[u].push(w);
+        bndAdj[w].push(u);
+      }
+    }
+  }
+  const posF32 = new Float32Array(outPos);
+  for (let pass = 0; pass < 2; pass++) {
+    const snap = posF32.slice();
+    for (let i = 0; i < outCount; i++) {
+      const nb = bndAdj[i];
+      if (!isEdgeVert[i] || nb.length < 2) continue;
+      let ax = 0, ay = 0, az = 0;
+      for (let j = 0; j < nb.length; j++) {
+        ax += snap[nb[j] * 3];
+        ay += snap[nb[j] * 3 + 1];
+        az += snap[nb[j] * 3 + 2];
+      }
+      ax /= nb.length; ay /= nb.length; az /= nb.length;
+      posF32[i * 3] = snap[i * 3] * 0.55 + ax * 0.45;
+      posF32[i * 3 + 1] = snap[i * 3 + 1] * 0.55 + ay * 0.45;
+      posF32[i * 3 + 2] = snap[i * 3 + 2] * 0.55 + az * 0.45;
+    }
+  }
+
   const mesh = new Mesh(name, scene);
   const vd = new VertexData();
-  vd.positions = outPos;
+  vd.positions = posF32;
   vd.normals = outNorm;
   vd.uvs = outUv;
   vd.indices = outIndices;
   vd.matricesIndices = outJIdx;
   vd.matricesWeights = outJW;
-  vd.applyToMesh(mesh, false);
+  vd.applyToMesh(mesh, Boolean(matOpts.nedoNeckGap));
 
   mesh.skeleton = bodyMesh.skeleton;
   mesh.parent = bodyMesh.parent;
+
+  // Store NeDO directional neck/sternum gap weights for real-time forward-lean separation (2.36mm sides vs 16.17mm mid)
+  if (matOpts.nedoNeckGap) {
+    const neckIndices = [];
+    const neckMidW = [];
+    const neckSideW = [];
+    for (let i = 0; i < outCount; i++) {
+      const px = posF32[i * 3];
+      const py = posF32[i * 3 + 1];
+      const pz = posF32[i * 3 + 2];
+      if (py >= 1.15 && py <= 1.42 && pz > 0.03) {
+        const edgeProx = smoothstep01(-0.045, 0.0, outSdf[i]);
+        const vProfile = smoothstep01(1.16, 1.24, py) * (1.0 - smoothstep01(1.34, 1.41, py));
+        const midMask = Math.exp(-0.5 * (px / 0.042) ** 2) * (0.28 + 0.72 * edgeProx) * vProfile;
+        const sideMask = smoothstep01(0.052, 0.095, Math.abs(px)) * vProfile;
+        if (midMask > 0.02 || sideMask > 0.02) {
+          neckIndices.push(i);
+          neckMidW.push(midMask);
+          neckSideW.push(sideMask);
+        }
+      }
+    }
+    mesh._nedoMeta = {
+      basePos: posF32.slice(),
+      baseNorm: new Float32Array(outNorm),
+      indices: new Int32Array(neckIndices),
+      midW: new Float32Array(neckMidW),
+      sideW: new Float32Array(neckSideW),
+      gapCur: 0.0085,
+      gapVel: 0.0,
+    };
+  }
 
   // Clone matching body_* and phys_* morph targets so overlays follow muscle & fit adjustments
   const srcMtm = bodyMesh.morphTargetManager;
@@ -151,12 +273,15 @@ function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, nam
       if (!st?.name || (!st.name.startsWith("body_") && !st.name.startsWith("phys_"))) continue;
       const srcPos = st.getPositions();
       if (!srcPos) continue;
-      const cloned = new Float32Array(revOrig.length * 3);
-      for (let k = 0; k < revOrig.length; k++) {
-        const ov = revOrig[k];
-        cloned[k * 3 + 0] = outPos[k * 3 + 0] + (srcPos[ov * 3 + 0] - pos[ov * 3 + 0]);
-        cloned[k * 3 + 1] = outPos[k * 3 + 1] + (srcPos[ov * 3 + 1] - pos[ov * 3 + 1]);
-        cloned[k * 3 + 2] = outPos[k * 3 + 2] + (srcPos[ov * 3 + 2] - pos[ov * 3 + 2]);
+      const cloned = new Float32Array(outCount * 3);
+      for (let k = 0; k < outCount; k++) {
+        const [va, vb, blend] = vOrigins[k];
+        const dx = (srcPos[va * 3 + 0] - pos[va * 3 + 0]) * (1 - blend) + (srcPos[vb * 3 + 0] - pos[vb * 3 + 0]) * blend;
+        const dy = (srcPos[va * 3 + 1] - pos[va * 3 + 1]) * (1 - blend) + (srcPos[vb * 3 + 1] - pos[vb * 3 + 1]) * blend;
+        const dz = (srcPos[va * 3 + 2] - pos[va * 3 + 2]) * (1 - blend) + (srcPos[vb * 3 + 2] - pos[vb * 3 + 2]) * blend;
+        cloned[k * 3 + 0] = posF32[k * 3 + 0] + dx;
+        cloned[k * 3 + 1] = posF32[k * 3 + 1] + dy;
+        cloned[k * 3 + 2] = posF32[k * 3 + 2] + dz;
       }
       const mt = new MorphTarget(st.name, st.influence, scene, gMtm);
       mt.setPositions(cloned);
@@ -510,14 +635,34 @@ export class BabylonWardrobeManager {
     this.silkHalterMesh = null;
     this.overshirtMesh = null;
 
+    this.neckGapTelemetry = { sideMm: 2.36, midMm: 16.17 };
+
     if (bodyMesh) {
+      const pos = bodyMesh.getVerticesData(VertexBuffer.PositionKind);
+      const jIdx = bodyMesh.getVerticesData(VertexBuffer.MatricesIndicesKind);
+      const jW = bodyMesh.getVerticesData(VertexBuffer.MatricesWeightsKind);
+      const armIndices = new Set();
+      if (biomech?.skeleton) {
+        biomech.skeleton.bones.forEach((b, idx) => {
+          if (b.name.includes("Arm") || b.name.includes("Hand")) armIndices.add(idx);
+        });
+      }
+      const armWeightAt = (vi) => {
+        if (!jIdx || !jW) return 0;
+        let w = 0;
+        for (let k = 0; k < 4; k++) {
+          if (armIndices.has(jIdx[vi * 4 + k])) w += jW[vi * 4 + k];
+        }
+        return w;
+      };
+
       this.leggingsMesh = buildSkinnedGarmentFromBody(
         scene,
         bodyMesh,
         biomech,
         uniformState,
         "Boutique_SeamlessLeggings",
-        (x, y) => y >= 0.14 && y <= 0.992 && Math.abs(x) < 0.235,
+        (x, y, _z, vi) => Math.max(0.14 - y, y - 0.992, (armWeightAt(vi) - 0.10) * 0.25, Math.abs(x) - 0.235),
         () => 0.0048,
         { rgb: [38, 42, 54], roughness: 0.58, sheenIntensity: 0.36, sheenColor: new Color3(0.24, 0.27, 0.36), followTouch: true }
       );
@@ -527,9 +672,12 @@ export class BabylonWardrobeManager {
         biomech,
         uniformState,
         "Boutique_CropTee",
-        (x, y, z) => y >= 1.10 && y <= 1.385 && Math.abs(x) < 0.245 && !(y > 1.31 && Math.abs(x) < 0.072 && z > 0.0),
+        (x, y, z, vi) => {
+          const neckCut = z > 0.01 ? 1.305 + 0.095 * smoothstep01(0.045, 0.105, Math.abs(x)) : 1.365 + 0.04 * smoothstep01(0.04, 0.10, Math.abs(x));
+          return Math.max(1.105 - y, y - neckCut, (armWeightAt(vi) - 0.18) * 0.25, Math.abs(x) - 0.245);
+        },
         () => 0.0056,
-        { rgb: [232, 224, 218], roughness: 0.84, sheenIntensity: 0.25, sheenColor: new Color3(0.85, 0.82, 0.80), followTouch: true }
+        { rgb: [232, 224, 218], roughness: 0.84, sheenIntensity: 0.25, sheenColor: new Color3(0.85, 0.82, 0.80), followTouch: true, nedoNeckGap: true }
       );
       this.wideTrousersMesh = buildSkinnedGarmentFromBody(
         scene,
@@ -537,8 +685,8 @@ export class BabylonWardrobeManager {
         biomech,
         uniformState,
         "Boutique_WideTrousers",
-        (x, y) => y >= 0.09 && y <= 1.01 && Math.abs(x) < 0.24,
-        (x, y) => 0.0040 + Math.max(0, 0.85 - y) * 0.022,
+        (x, y, _z, vi) => Math.max(0.095 - y, y - 1.010, (armWeightAt(vi) - 0.08) * 0.25, Math.abs(x) - 0.24),
+        (_x, y) => 0.0042 + Math.max(0, 0.85 - y) * 0.022,
         { rgb: [204, 186, 162], roughness: 0.72, sheenIntensity: 0.30, sheenColor: new Color3(0.75, 0.68, 0.58), followTouch: true }
       );
       this.silkHalterMesh = buildSkinnedGarmentFromBody(
@@ -547,9 +695,13 @@ export class BabylonWardrobeManager {
         biomech,
         uniformState,
         "Boutique_SilkHalter",
-        (x, y, z) => y >= 1.12 && y <= 1.40 && Math.abs(x) < 0.148 && (z > -0.02 || y < 1.24),
-        () => 0.0038,
-        { rgb: [168, 52, 68], roughness: 0.32, sheenIntensity: 0.68, sheenColor: new Color3(0.95, 0.38, 0.48), followTouch: true }
+        (x, y, z, vi) => {
+          const halterNeck = 1.248 + 0.155 * smoothstep01(0.022, 0.078, Math.abs(x));
+          const topLim = z > -0.02 ? halterNeck : 1.235;
+          return Math.max(1.124 - y, y - topLim, (armWeightAt(vi) - 0.12) * 0.25, Math.abs(x) - 0.148);
+        },
+        () => 0.0042,
+        { rgb: [168, 52, 68], roughness: 0.32, sheenIntensity: 0.68, sheenColor: new Color3(0.95, 0.38, 0.48), followTouch: true, nedoNeckGap: true }
       );
       this.overshirtMesh = buildSkinnedGarmentFromBody(
         scene,
@@ -557,10 +709,14 @@ export class BabylonWardrobeManager {
         biomech,
         uniformState,
         "Boutique_Overshirt",
-        (x, y, z) => y >= 0.96 && y <= 1.44 && Math.abs(x) < 0.32 && !(z > 0.075 && Math.abs(x) < 0.055 && y < 1.33),
-        () => 0.0074,
-        { rgb: [215, 224, 232], roughness: 0.78, sheenIntensity: 0.28, sheenColor: new Color3(0.82, 0.88, 0.94), followTouch: true }
+        (x, y, z, vi) => {
+          const frontPlacketCut = z > 0.068 && y < 1.33 ? 0.052 - Math.abs(x) : -0.05;
+          return Math.max(0.965 - y, y - 1.435, frontPlacketCut, (armWeightAt(vi) - 0.35) * 0.15, Math.abs(x) - 0.31);
+        },
+        () => 0.0076,
+        { rgb: [215, 224, 232], roughness: 0.78, sheenIntensity: 0.28, sheenColor: new Color3(0.82, 0.88, 0.94), followTouch: true, nedoNeckGap: true }
       );
+      void pos;
     }
 
     const hipsTn = biomech.tnByName.get("mixamorigHips");
@@ -600,6 +756,9 @@ export class BabylonWardrobeManager {
   setLook(lookId) {
     this.activeLook = lookId;
     this.biomech.garmentType = lookId;
+    if (this.havok?.natupy) {
+      this.havok.natupy.setCondition(lookId);
+    }
 
     const showBra = lookId === "skinfit" || lookId === "bra_leggings" || lookId === "bralette_shorts" || lookId === "overshirt";
     const showShorts = lookId === "skinfit" || lookId === "bralette_shorts" || lookId === "overshirt";
@@ -620,10 +779,70 @@ export class BabylonWardrobeManager {
     }
   }
 
+  _stepNeDoNeckGap(dt, elapsed) {
+    const looseTop =
+      this.cropTeeMesh?.isEnabled() ? this.cropTeeMesh :
+      this.silkHalterMesh?.isEnabled() ? this.silkHalterMesh :
+      this.overshirtMesh?.isEnabled() ? this.overshirtMesh :
+      null;
+
+    // Estimate forward thorax lean from Spine2 world pitch & gait acceleration
+    const sp2 = this.biomech?.tnByName?.get("mixamorigSpine2");
+    let torsoLean = 0.25;
+    if (sp2) {
+      sp2.computeWorldMatrix(false);
+      const wm = sp2.getWorldMatrix();
+      // Local +Z forward axis Y component tells forward bend pitch toward ground
+      const fwdY = wm.m[9];
+      torsoLean = Math.max(0, Math.min(1.0, -fwdY * 1.45 + 0.22));
+    }
+
+    const bustBounceZ = (this.havok?.telemetry?.bustLZ || 0) * 0.5 + (this.havok?.telemetry?.bustRZ || 0) * 0.5;
+    // Calibration inspired by Zack Z / NeDO: 2.36 mm flat at side straps vs ~16.17 mm active slack center bridge
+    const sideMm = 2.36 + Math.sin(elapsed * 2.1) * 0.08;
+    const baseTargetMm = looseTop ? 10.6 + torsoLean * 5.8 + Math.max(-2.5, Math.min(4.2, bustBounceZ * 260)) : 2.85 + torsoLean * 1.4;
+    this.neckGapTelemetry.sideMm = +sideMm.toFixed(2);
+
+    if (!looseTop?._nedoMeta) {
+      this.neckGapTelemetry.midMm = +baseTargetMm.toFixed(2);
+      return;
+    }
+
+    const meta = looseTop._nedoMeta;
+    const safeDt = Math.max(0.002, Math.min(0.035, dt));
+    const targetGap = baseTargetMm * 0.001;
+    const omega = 17.0;
+    const zeta = 0.34;
+    const acc = (targetGap - meta.gapCur) * (omega * omega) - meta.gapVel * (2 * zeta * omega);
+    meta.gapVel += acc * safeDt;
+    meta.gapCur = Math.max(0.0022, Math.min(0.022, meta.gapCur + meta.gapVel * safeDt)); // intra-iteration non-penetration >= 2.2mm
+    this.neckGapTelemetry.midMm = +(meta.gapCur * 1000).toFixed(2);
+
+    const posBuf = looseTop.getVerticesData(VertexBuffer.PositionKind);
+    if (!posBuf) return;
+    const sideGapDelta = sideMm * 0.001 - 0.00236;
+    const midGapDelta = meta.gapCur - 0.0042;
+    for (let k = 0; k < meta.indices.length; k++) {
+      const vi = meta.indices[k];
+      const mw = meta.midW[k];
+      const sw = meta.sideW[k];
+      const shift = Math.max(0.0, mw * midGapDelta + sw * sideGapDelta);
+      const vi3 = vi * 3;
+      posBuf[vi3 + 0] = meta.basePos[vi3 + 0] + meta.baseNorm[vi3 + 0] * shift;
+      posBuf[vi3 + 1] = meta.basePos[vi3 + 1] + meta.baseNorm[vi3 + 1] * shift - mw * Math.max(0, midGapDelta) * 0.25;
+      posBuf[vi3 + 2] = meta.basePos[vi3 + 2] + Math.max(0, meta.baseNorm[vi3 + 2]) * shift + mw * midGapDelta * 0.45;
+    }
+    looseTop.updateVerticesData(VertexBuffer.PositionKind, posBuf, false, false);
+  }
+
   update(dt, elapsed) {
     if (this.skirtSim) {
       const windX = Math.sin(elapsed * 2.1) * 1.1;
       this.skirtSim.step(dt, this.havok.getColliderCapsules(), windX);
+    }
+    this._stepNeDoNeckGap(dt, elapsed);
+    if (this.havok?.telemetry) {
+      this.havok.telemetry.neckGap = this.neckGapTelemetry;
     }
   }
 }

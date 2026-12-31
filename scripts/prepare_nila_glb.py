@@ -230,51 +230,51 @@ def compute_sculpt_deltas(pos):
     torso_mask = 1.0 - smoothstep(torso_x_limit - 0.025, torso_x_limit + 0.015, absx)
     leg_mask = (1.0 - smoothstep(0.19, 0.24, absx)) * (1.0 - smoothstep(0.84, 0.94, y))
 
-    # 1. Waist pinch: tight athletic hourglass waist & flat taut core
-    w_band = gauss_band(y, 1.055, 0.062) * torso_mask
+    # 1. Waist pinch: continuous hourglass taper & flat taut core
+    w_band = gauss_band(y, 1.055, 0.068) * torso_mask
     d_waist = np.zeros_like(pos)
-    d_waist[:, 0] = -x * 0.142 * w_band
+    d_waist[:, 0] = -x * 0.145 * w_band
     front_core = smoothstep(-0.02, 0.08, z)
     back_lumbar = smoothstep(0.02, -0.06, z)
-    d_waist[:, 2] = (-0.009 * front_core + 0.005 * back_lumbar) * w_band
+    d_waist[:, 2] = (-0.008 * front_core + 0.006 * back_lumbar) * w_band
 
-    # 2. Hip width (Hips widest): firm sculpted iliac/trochanter curve
-    h_band = gauss_band(y, 0.840, 0.076) * torso_mask * (1.0 - smoothstep(0.94, 1.01, y))
-    lat_factor = smoothstep(0.035, 0.145, absx)
+    # 2. Hip width (Hips widest): broad continuous iliac-to-trochanter sweep (no sharp hip-notch shelf)
+    h_band = gauss_band(y, 0.835, 0.095) * torso_mask * (1.0 - smoothstep(0.95, 1.03, y))
+    lat_factor = smoothstep(0.032, 0.145, absx)
     d_hips = np.zeros_like(pos)
-    d_hips[:, 0] = signx * 0.026 * h_band * lat_factor
+    d_hips[:, 0] = signx * 0.020 * h_band * lat_factor
 
-    # 3. Thighs thick & touching cleanly with firm sculpted quads (no puffy knee sag)
-    t_band = gauss_band(y, 0.655, 0.100) * (1.0 - smoothstep(0.75, 0.83, y)) * smoothstep(0.44, 0.54, y) * leg_mask
-    medial = (1.0 - smoothstep(0.004, 0.082, absx)) * smoothstep(0.002, 0.010, absx)
-    desired_inward = 0.011 * t_band * medial
+    # 3. Thighs full, touching cleanly & sweeping smoothly down from hips without violin-hip pinch
+    t_band = gauss_band(y, 0.675, 0.118) * (1.0 - smoothstep(0.79, 0.86, y)) * smoothstep(0.45, 0.54, y) * leg_mask
+    medial = (1.0 - smoothstep(0.004, 0.085, absx)) * smoothstep(0.002, 0.010, absx)
+    desired_inward = 0.012 * t_band * medial
     max_safe_inward = np.maximum(0.0, absx - 0.0014)
     inward_push = np.minimum(desired_inward, max_safe_inward)
 
-    outer_thigh = smoothstep(0.08, 0.17, absx) * (1.0 - smoothstep(0.71, 0.80, y))
+    outer_thigh = smoothstep(0.07, 0.165, absx) * (1.0 - smoothstep(0.76, 0.84, y))
     front_quad = smoothstep(0.01, 0.095, z) * smoothstep(0.02, 0.09, absx)
     d_thighs = np.zeros_like(pos)
-    d_thighs[:, 0] = -signx * inward_push + signx * 0.006 * t_band * outer_thigh
-    d_thighs[:, 2] = 0.011 * t_band * front_quad
+    d_thighs[:, 0] = -signx * inward_push + signx * 0.010 * t_band * outer_thigh
+    d_thighs[:, 2] = 0.010 * t_band * front_quad
 
-    # 4. High firm glutes flowing smoothly into strong hamstrings (no loose fat sag)
-    back_mask = smoothstep(-0.01, -0.09, z) * torso_mask
-    glute_peak = gauss_band(y, 0.848, 0.062) * back_mask
-    ham_bridge = gauss_band(y, 0.728, 0.082) * smoothstep(-0.015, -0.085, z) * leg_mask
-    lower_ham = gauss_band(y, 0.590, 0.075) * smoothstep(-0.01, -0.06, z) * leg_mask
-    glute_lat = 1.0 - smoothstep(0.11, 0.19, absx)
+    # 4. Seamless posterior glute curve flowing continuously into full hamstrings ("glute thigh-ku smooth-ah flow")
+    back_mask = smoothstep(-0.01, -0.085, z) * torso_mask
+    glute_peak = gauss_band(y, 0.842, 0.076) * back_mask
+    ham_bridge = gauss_band(y, 0.728, 0.096) * smoothstep(-0.012, -0.082, z) * leg_mask
+    lower_ham = gauss_band(y, 0.605, 0.088) * smoothstep(-0.010, -0.065, z) * leg_mask
+    glute_lat = 1.0 - smoothstep(0.115, 0.195, absx)
     d_glutes = np.zeros_like(pos)
-    d_glutes[:, 2] = (-0.018 * glute_peak - 0.018 * ham_bridge - 0.009 * lower_ham) * glute_lat
-    d_glutes[:, 1] = 0.011 * glute_peak * glute_lat
+    d_glutes[:, 2] = (-0.014 * glute_peak - 0.021 * ham_bridge - 0.011 * lower_ham) * glute_lat
+    d_glutes[:, 1] = 0.008 * glute_peak * glute_lat
 
-    # 5. Bust volume (lifted firm teardrop)
-    bust_x = gauss_band(absx, 0.072, 0.046)
-    bust_y = gauss_band(y, 1.202, 0.048)
-    bust_z = smoothstep(0.075, 0.145, z)
-    bust_mask = bust_x * bust_y * bust_z * torso_mask
+    # 5. Bust volume: natural anatomical teardrop (gentle upper pectoral slope -> full lower pole)
+    bust_x = gauss_band(absx, 0.074, 0.048)
+    bust_upper_slope = gauss_band(y, 1.242, 0.032) * smoothstep(0.06, 0.13, z)
+    bust_lower_pole = gauss_band(y, 1.184, 0.046) * smoothstep(0.075, 0.145, z)
+    bust_mask = bust_x * gauss_band(y, 1.192, 0.050) * smoothstep(0.072, 0.142, z) * torso_mask
     d_bust = np.zeros_like(pos)
-    d_bust[:, 2] = 0.013 * bust_mask
-    d_bust[:, 1] = 0.002 * bust_mask
+    d_bust[:, 2] = 0.0075 * bust_x * bust_lower_pole * torso_mask - 0.0042 * bust_x * bust_upper_slope * torso_mask
+    d_bust[:, 1] = -0.0020 * bust_mask
 
     # 6. Submental chin tighten (clean sculpted jawline, zero looseness)
     chin_band = gauss_band(y, 1.460, 0.018) * (1.0 - smoothstep(0.04, 0.07, absx)) * smoothstep(0.01, 0.06, z)
@@ -552,17 +552,17 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
 
     luma = (0.299 * bc[:, :, 0] + 0.587 * bc[:, :, 1] + 0.114 * bc[:, :, 2]) / 255.0
 
-    # Clean baked undergarment/tan-line seams on torso, underbust, waist, clavicle, and arms
-    # while masking strictly to valid skin UVs so island borders never bleed dark pixels.
+    # Clean baked undergarment/tan-line seams seamlessly without neck shadow bleeding
     mask_f = mask.astype(np.float32)
-    den = np.maximum(gaussian_filter(mask_f, sigma=18.0), 1e-4)
-    bc_smooth = np.stack([gaussian_filter(bc[:, :, c] * mask_f, sigma=18.0) / den for c in range(3)], axis=-1)
+    den = np.maximum(gaussian_filter(mask_f, sigma=14.0), 1e-4)
+    bc_smooth = np.stack([gaussian_filter(bc[:, :, c] * mask_f, sigma=14.0) / den for c in range(3)], axis=-1)
 
     den_nm = np.maximum(gaussian_filter(mask_f, sigma=5.0), 1e-4)
     nm_smooth = np.stack([gaussian_filter(nm[:, :, c] * mask_f, sigma=5.0) / den_nm for c in range(3)], axis=-1)
 
-    torso_clean_zone = mask & (py > 0.72) & (py < 1.47) & (absx < 0.24)
-    upper_strap_zone = mask & (py >= 1.24) & (py <= 1.47) & (absx >= 0.030) & (absx <= 0.165)
+    # Keep neck faces pristine while removing baked garment/collar strap tan seams up to y=1.445
+    torso_clean_zone = mask & (py > 0.72) & (py < 1.445) & (absx < 0.24)
+    upper_strap_zone = mask & (py >= 1.20) & (py <= 1.445) & (absx >= 0.025) & (absx <= 0.185)
     midriff_band = mask & (((py >= 0.94) & (py <= 1.03)) | ((py >= 1.09) & (py <= 1.16))) & (absx < 0.20)
     limb_clean_zone = mask & ((py < 0.92) | (absx > 0.21))
     seam_clean = torso_clean_zone | limb_clean_zone
@@ -573,43 +573,73 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     preserve_zone = np.clip(preserve_navel + preserve_bust, 0.0, 1.0)
 
     nm_dx = np.abs(nm[:, :, 0] - 128.0) + np.abs(nm[:, :, 1] - 128.0)
-    strap_ridge = seam_clean & (nm_dx > 9.0)
+    strap_ridge = seam_clean & (nm_dx > 8.0)
     bc_diff = np.abs(bc[:, :, :3] - bc_smooth).mean(axis=-1)
-    tan_band = (upper_strap_zone | midriff_band | limb_clean_zone) & (bc_diff > 3.2)
+    tan_band = (upper_strap_zone | midriff_band | limb_clean_zone) & (bc_diff > 2.2)
 
-    strap_mask = gaussian_filter((strap_ridge | tan_band).astype(np.float32), sigma=4.5)
-    strap_mask = np.clip(np.maximum(strap_mask * 1.9, (upper_strap_zone | midriff_band).astype(np.float32) * 0.85), 0.0, 1.0) * seam_clean.astype(np.float32) * (1.0 - preserve_zone * 0.85)
+    strap_mask = gaussian_filter((strap_ridge | tan_band).astype(np.float32), sigma=5.5)
+    strap_mask = np.clip(np.maximum(strap_mask * 2.2, (upper_strap_zone | midriff_band).astype(np.float32) * 0.92), 0.0, 1.0) * seam_clean.astype(np.float32) * (1.0 - preserve_zone * 0.85)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - strap_mask[..., None]) + bc_smooth * strap_mask[..., None]
 
     blend_nm = np.clip(seam_clean.astype(np.float32) * 0.55 + strap_mask * 0.45, 0.0, 1.0) * (1.0 - preserve_zone * 0.7)
     nm[:, :, :3] = nm[:, :, :3] * (1.0 - blend_nm[..., None]) + nm_smooth * blend_nm[..., None]
 
-    # Natural dark hair-root scalp under Baked_hair_cards so partings and temples never expose pale skin
-    scalp_crown = smoothstep(1.602, 1.616, py) * (1.0 - smoothstep(0.066, 0.082, pz))
-    scalp_back = smoothstep(1.485, 1.515, py) * (1.0 - smoothstep(-0.010, 0.024, pz))
-    scalp_temple = smoothstep(1.535, 1.565, py) * smoothstep(0.055, 0.072, absx) * (1.0 - smoothstep(0.020, 0.048, pz))
-    scalp_mask = np.clip(np.maximum(scalp_crown, np.maximum(scalp_back, scalp_temple)), 0.0, 1.0) * mask.astype(np.float32)
+    # Clean heavy baked eyeshadow/dark under-eye rings while preserving subtle 1.2mm lash margin depth
+    orbital_zone = mask & (absx > 0.014) & (absx < 0.052) & (py > 1.533) & (py < 1.568) & (pz > 0.072)
+    lash_margin = np.exp(-0.5 * ((py - 1.5515) / 0.0022) ** 2) * smoothstep(0.081, 0.086, pz)
+    orbital_clean = orbital_zone.astype(np.float32) * (1.0 - 0.78 * lash_margin) * (1.0 - smoothstep(1.562, 1.568, py))
+    porcelain_lid = np.array([174.0, 130.0, 98.0], dtype=np.float32)
+    dark_defect = np.clip((164.0 - bc[:, :, :3].mean(axis=-1)) / 92.0, 0.0, 1.0)
+    lid_fix = np.clip(orbital_clean * dark_defect * 0.88, 0.0, 0.88)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - lid_fix[..., None]) + porcelain_lid[None, None, :] * lid_fix[..., None]
+
+    # Soft natural upper lashline tightline + organic brow arch depth (eliminates subpixel gaps on individual hair cards)
+    upper_lid_curve = 1.5536 - 0.0030 * ((absx - 0.029) / 0.012) ** 2
+    tightline = (
+        mask.astype(np.float32)
+        * smoothstep(0.016, 0.021, absx) * (1.0 - smoothstep(0.039, 0.044, absx))
+        * np.exp(-0.5 * ((py - upper_lid_curve) / 0.0014) ** 2)
+        * smoothstep(0.081, 0.085, pz)
+    )
+    brow_curve = 1.5618 + 0.0042 * smoothstep(0.016, 0.036, absx) - 0.0035 * smoothstep(0.036, 0.048, absx)
+    brow_under = (
+        mask.astype(np.float32)
+        * smoothstep(0.014, 0.018, absx) * (1.0 - smoothstep(0.045, 0.050, absx))
+        * np.exp(-0.5 * ((py - brow_curve) / 0.0022) ** 2)
+        * smoothstep(0.081, 0.085, pz)
+    )
+    liner_col = np.array([32.0, 24.0, 22.0], dtype=np.float32)
+    brow_col = np.array([56.0, 42.0, 36.0], dtype=np.float32)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - tightline[..., None] * 0.62) + liner_col[None, None, :] * (tightline[..., None] * 0.62)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - brow_under[..., None] * 0.42) + brow_col[None, None, :] * (brow_under[..., None] * 0.42)
+
+    # Natural feathered dark hair-root scalp under hair cards (soft temple baby-hair & part feathering)
+    scalp_crown = smoothstep(1.602, 1.618, py) * (1.0 - smoothstep(0.062, 0.078, pz))
+    scalp_part = (1.0 - smoothstep(0.006, 0.018, absx)) * smoothstep(1.592, 1.608, py) * smoothstep(0.020, 0.060, pz)
+    scalp_back = smoothstep(1.488, 1.522, py) * (1.0 - smoothstep(-0.012, 0.022, pz))
+    scalp_temple = smoothstep(1.545, 1.578, py) * smoothstep(0.060, 0.076, absx) * (1.0 - smoothstep(0.015, 0.044, pz))
+    scalp_mask = np.clip(np.maximum(np.maximum(scalp_crown, scalp_part * 0.85), np.maximum(scalp_back, scalp_temple)), 0.0, 1.0) * mask.astype(np.float32)
 
     skin_zone = mask & (luma > 0.30) & (scalp_mask < 0.45)
 
-    # Fair Indian Golden-Porcelain Complexion shift (preserve natural tonal modeling!)
-    warm_gain = np.array([1.06, 1.07, 1.04], dtype=np.float32)
+    # Fair Indian Golden-Porcelain Complexion: clean ivory-golden balance (never muddy/orange)
+    warm_gain = np.array([1.03, 1.045, 1.04], dtype=np.float32)
     bc_lit = np.clip(bc[:, :, :3] * warm_gain[None, None, :], 0, 255)
     s_blend = np.clip((luma - 0.30) / 0.25, 0.0, 1.0) * mask.astype(np.float32) * (1.0 - scalp_mask)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - s_blend[..., None]) + bc_lit * s_blend[..., None]
 
-    scalp_root = np.array([22.0, 17.0, 16.0], dtype=np.float32)
-    bc[:, :, :3] = bc[:, :, :3] * (1.0 - scalp_mask[..., None] * 0.90) + scalp_root[None, None, :] * (scalp_mask[..., None] * 0.90)
+    scalp_root = np.array([12.0, 10.0, 11.0], dtype=np.float32)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - scalp_mask[..., None] * 0.94) + scalp_root[None, None, :] * (scalp_mask[..., None] * 0.94)
 
-    # Subtle vascular hemoglobin flush (natural life warmth, never chalky/over-red)
+    # Delicate biological vascular hemoglobin flush (natural living blood under porcelain skin)
     cheek_blush = (
-        np.exp(-0.5 * ((absx - 0.042) / 0.016) ** 2)
-        * np.exp(-0.5 * ((py - 1.515) / 0.017) ** 2)
-        * smoothstep(0.055, 0.088, pz)
+        np.exp(-0.5 * ((absx - 0.041) / 0.015) ** 2)
+        * np.exp(-0.5 * ((py - 1.518) / 0.015) ** 2)
+        * smoothstep(0.058, 0.088, pz)
     )
     nose_blush = (
-        np.exp(-0.5 * (absx / 0.013) ** 2)
-        * np.exp(-0.5 * ((py - 1.525) / 0.012) ** 2)
+        np.exp(-0.5 * (absx / 0.012) ** 2)
+        * np.exp(-0.5 * ((py - 1.524) / 0.011) ** 2)
         * smoothstep(0.092, 0.112, pz)
     )
     ear_blush = (
@@ -621,49 +651,49 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     knuckle_blush = (
         smoothstep(0.42, 0.56, absx)
         * (1.0 - smoothstep(0.95, 1.02, py))
-    ) * 0.40
+    ) * 0.35
     knee_blush = (
         np.exp(-0.5 * ((py - 0.47) / 0.032) ** 2)
         * (1.0 - smoothstep(0.10, 0.18, absx))
         * smoothstep(0.02, 0.06, pz)
-    ) * 0.44
+    ) * 0.36
     clavicle_blush = (
-        np.exp(-0.5 * ((py - 1.335) / 0.025) ** 2)
+        np.exp(-0.5 * ((py - 1.335) / 0.024) ** 2)
         * np.exp(-0.5 * ((absx - 0.065) / 0.045) ** 2)
         * smoothstep(0.03, 0.07, pz)
-    ) * 0.36
+    ) * 0.24
     elbow_blush = (
         np.exp(-0.5 * ((absx - 0.276) / 0.028) ** 2)
         * np.exp(-0.5 * ((py - 1.145) / 0.032) ** 2)
-    ) * 0.34
+    ) * 0.28
     hip_glute_blush = (
         np.exp(-0.5 * ((py - 0.835) / 0.085) ** 2)
         * (1.0 - smoothstep(0.14, 0.21, absx))
         * (0.35 + 0.65 * smoothstep(0.0, -0.10, pz))
-    ) * 0.34
+    ) * 0.22
     thigh_inner_blush = (
         np.exp(-0.5 * ((py - 0.68) / 0.095) ** 2)
         * (1.0 - smoothstep(0.02, 0.09, absx))
-    ) * 0.30
+    ) * 0.20
 
     total_blush = np.clip(
         (
-            cheek_blush * 0.19
-            + nose_blush * 0.15
-            + ear_blush * 0.18
-            + knuckle_blush * 0.13
-            + knee_blush * 0.13
-            + clavicle_blush * 0.11
-            + elbow_blush * 0.10
-            + hip_glute_blush * 0.09
-            + thigh_inner_blush * 0.07
+            cheek_blush * 0.14
+            + nose_blush * 0.10
+            + ear_blush * 0.15
+            + knuckle_blush * 0.10
+            + knee_blush * 0.09
+            + clavicle_blush * 0.08
+            + elbow_blush * 0.08
+            + hip_glute_blush * 0.07
+            + thigh_inner_blush * 0.05
         ),
-        0.0, 0.26
+        0.0, 0.18
     ) * skin_zone.astype(np.float32)
-    blush_target = np.array([204.0, 120.0, 106.0], dtype=np.float32)
+    blush_target = np.array([212.0, 134.0, 126.0], dtype=np.float32)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - total_blush[..., None]) + blush_target[None, None, :] * total_blush[..., None]
 
-    # Naturally rosy soft lips
+    # Naturally rosy soft lips with vermilion border definition
     lip_mask = (
         np.exp(-0.5 * (absx / 0.024) ** 2)
         * np.exp(-0.5 * ((py - 1.488) / 0.0085) ** 2)
@@ -671,44 +701,50 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
         * mask.astype(np.float32)
         * smoothstep(0.14, 0.30, luma)
     )
-    lip_tint = np.array([178.0, 92.0, 88.0], dtype=np.float32)
-    bc[:, :, :3] = bc[:, :, :3] * (1.0 - 0.42 * lip_mask[..., None]) + lip_tint[None, None, :] * (0.42 * lip_mask[..., None])
+    lip_tint = np.array([176.0, 92.0, 92.0], dtype=np.float32)
+    bc[:, :, :3] = bc[:, :, :3] * (1.0 - 0.38 * lip_mask[..., None]) + lip_tint[None, None, :] * (0.38 * lip_mask[..., None])
 
-    # Subtle organic beauty marks / moles across face, collarbone, arm, abdomen & thigh
+    # Subtle organic skin variations (beauty marks / micro-moles + fine pores)
     moles = [
-        (-0.038, 1.512, 0.082, 0.0016, 0.48),
-        (0.052, 1.330, 0.068, 0.0020, 0.42),
-        (-0.295, 1.145, 0.015, 0.0022, 0.40),
-        (0.068, 1.015, 0.105, 0.0020, 0.38),
-        (-0.115, 0.695, 0.085, 0.0022, 0.36),
+        (-0.038, 1.512, 0.082, 0.0014, 0.42),
+        (0.052, 1.330, 0.068, 0.0018, 0.36),
+        (-0.295, 1.145, 0.015, 0.0020, 0.34),
+        (0.068, 1.015, 0.105, 0.0018, 0.32),
+        (-0.115, 0.695, 0.085, 0.0020, 0.30),
     ]
     for mx, my, mz, mr_rad, strength in moles:
         d2 = (px - mx) ** 2 + (py - my) ** 2 + (pz - mz) ** 2
         m_w = np.exp(-0.5 * d2 / (mr_rad ** 2)) * skin_zone.astype(np.float32) * strength
-        bc[:, :, :3] *= (1.0 - m_w[..., None] * 0.60)
+        bc[:, :, :3] *= (1.0 - m_w[..., None] * 0.52)
 
-    # Subcutaneous micro-veins (forearms, wrists, dorsal hands, upper chest, inner thighs, calves, dorsal feet)
+    # Subcutaneous micro-veins (very delicate faint cyan-blue under translucent porcelain areas)
     forearm_vein_zone = smoothstep(0.27, 0.36, absx) * (1.0 - smoothstep(0.46, 0.56, absx)) * smoothstep(-0.02, 0.04, pz)
     chest_vein_zone = smoothstep(1.22, 1.32, py) * (1.0 - smoothstep(1.38, 1.44, py)) * smoothstep(0.03, 0.09, absx) * smoothstep(0.03, 0.09, pz)
-    thigh_vein_zone = np.exp(-0.5 * ((py - 0.64) / 0.13) ** 2) * (1.0 - smoothstep(0.11, 0.19, absx)) * 0.50
+    thigh_vein_zone = np.exp(-0.5 * ((py - 0.64) / 0.13) ** 2) * (1.0 - smoothstep(0.11, 0.19, absx)) * 0.45
     foot_vein_zone = (1.0 - smoothstep(0.045, 0.095, py)) * smoothstep(0.02, 0.09, pz)
     vein_branch = (
         np.exp(-((np.sin(px * 48.0 + py * 26.0 + np.cos(pz * 55.0) * 1.4)) / 0.16) ** 2)
         * np.exp(-((np.cos(py * 62.0 - absx * 34.0)) / 0.34) ** 2)
     )
-    vein_mask = np.clip((forearm_vein_zone * 0.9 + chest_vein_zone * 0.65 + thigh_vein_zone * 0.65 + foot_vein_zone * 0.75) * vein_branch, 0.0, 1.0) * skin_zone.astype(np.float32) * 0.14
-    vein_col = np.array([78.0, 108.0, 118.0], dtype=np.float32)
+    vein_mask = np.clip((forearm_vein_zone * 0.8 + chest_vein_zone * 0.55 + thigh_vein_zone * 0.55 + foot_vein_zone * 0.65) * vein_branch, 0.0, 1.0) * skin_zone.astype(np.float32) * 0.09
+    vein_col = np.array([92.0, 120.0, 128.0], dtype=np.float32)
     bc[:, :, :3] = bc[:, :, :3] * (1.0 - vein_mask[..., None]) + vein_col[None, None, :] * vein_mask[..., None]
 
-    # Fine microscopic dermal pores (high frequency, smooth velvety finish — never coarse craters)
+    # Fine multi-scale dermal pores & organic melanin micro-variation (anti-plastic antidote)
     rng = np.random.default_rng(42)
     tile_sz = 1024
     n1 = rng.normal(0.0, 1.0, (tile_sz, tile_sz)).astype(np.float32)
-    fine_pores = gaussian_filter(n1, sigma=0.55, mode="wrap") - gaussian_filter(n1, sigma=1.15, mode="wrap")
-    pits = np.clip(fine_pores, -1.8, 0.25)
+    fine_pores = gaussian_filter(n1, sigma=0.52, mode="wrap") - gaussian_filter(n1, sigma=1.10, mode="wrap")
+    micro_mottle = gaussian_filter(n1, sigma=4.0, mode="wrap")
+    pits = np.clip(fine_pores, -1.9, 0.25)
     pore_tile = pits / (pits.std() + 1e-6)
+    mottle_tile = micro_mottle / (micro_mottle.std() + 1e-6)
 
     pore_h = np.tile(pore_tile, (H // tile_sz, W // tile_sz))
+    mottle_h = np.tile(mottle_tile, (H // tile_sz, W // tile_sz))
+    # Subtle micro-mottle modulates epidermal tone by +-1.8% so skin never looks flat painted CG
+    bc[:, :, :3] = np.clip(bc[:, :, :3] * (1.0 + mottle_h[..., None] * 0.018 * skin_zone[..., None]), 0, 255)
+
     cheek_zone = (
         np.exp(-0.5 * ((absx - 0.040) / 0.022) ** 2)
         * np.exp(-0.5 * ((py - 1.515) / 0.025) ** 2)
@@ -723,24 +759,25 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
 
     face_mask = smoothstep(1.44, 1.48, py) * mask.astype(np.float32) * (1.0 - scalp_mask)
     limb_grain = smoothstep(0.10, 0.85, py) * (1.0 - smoothstep(0.88, 1.05, py)) * 0.22 + smoothstep(0.20, 0.45, absx) * 0.20
-    pore_amp = (0.34 + 0.40 * face_mask + 0.48 * t_zone + 0.28 * cheek_zone + limb_grain) * skin_zone.astype(np.float32)
+    pore_amp = (0.38 + 0.44 * face_mask + 0.52 * t_zone + 0.34 * cheek_zone + limb_grain) * skin_zone.astype(np.float32)
     lip_grooves = np.sin(px * 950.0) * 0.34 * lip_mask
 
     # Joint & anatomical compression creases (knuckles, inner elbows, neck folds, knee creases, under-glute fold)
     knuckle_creases = np.sin(absx * 1150.0) * smoothstep(0.39, 0.50, absx) * (1.0 - smoothstep(0.95, 1.04, py)) * 0.45
     elbow_creases = np.sin(absx * 480.0 + py * 320.0) * np.exp(-0.5 * ((absx - 0.285) / 0.032) ** 2) * smoothstep(0.0, 0.04, pz + 0.015) * 0.40
-    neck_creases = np.sin(py * 420.0) * np.exp(-0.5 * ((py - 1.430) / 0.024) ** 2) * smoothstep(0.01, 0.06, pz) * 0.30
+    neck_creases = np.sin(py * 420.0) * np.exp(-0.5 * ((py - 1.430) / 0.024) ** 2) * smoothstep(0.01, 0.06, pz) * 0.28
     knee_creases = np.sin(py * 460.0) * np.exp(-0.5 * ((py - 0.472) / 0.025) ** 2) * (1.0 - smoothstep(0.11, 0.17, absx)) * 0.38
     glute_crease = np.sin(py * 380.0) * np.exp(-0.5 * ((py - 0.760) / 0.020) ** 2) * (1.0 - smoothstep(0.10, 0.18, absx)) * smoothstep(-0.02, -0.09, pz) * 0.34
 
     total_h = pore_h * pore_amp + lip_grooves + (knuckle_creases + elbow_creases + neck_creases + knee_creases + glute_crease) * skin_zone.astype(np.float32)
     dh_dx = np.roll(total_h, -1, axis=1) - np.roll(total_h, 1, axis=1)
     dh_dy = np.roll(total_h, -1, axis=0) - np.roll(total_h, 1, axis=0)
-    strength = 3.1
+    strength = 3.2
     nm[:, :, 0] = np.clip(nm[:, :, 0] - dh_dx * strength, 0, 255)
     nm[:, :, 1] = np.clip(nm[:, :, 1] - dh_dy * strength, 0, 255)
 
-    # Regional PBR roughness across entire body: glossy T-zone & bony landmarks vs velvety adipose cushions
+    # Photorealistic matte-velvet skin roughness (eliminates rubbery specular glare):
+    # Cheeks/torso/thighs ~ 0.68-0.75 (174..192), T-zone sebum ~ 0.46 (118), lips satin ~ 0.28 (72)
     fat_cushion_zone = np.clip(
         np.exp(-0.5 * ((py - 1.195) / 0.055) ** 2) * smoothstep(0.05, 0.14, pz) * 0.65
         + np.exp(-0.5 * ((py - 0.835) / 0.085) ** 2) * (1.0 - smoothstep(0.15, 0.21, absx)) * 0.70
@@ -753,25 +790,25 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
         + np.exp(-0.5 * ((py - 0.28) / 0.11) ** 2) * smoothstep(0.02, 0.07, pz) * 0.55,
         0.0, 1.0
     )
-    base_rough = np.full((H, W), 124.0, dtype=np.float32)
-    base_rough = base_rough * (1.0 - cheek_zone * 0.85) + 150.0 * (cheek_zone * 0.85)
-    base_rough = base_rough * (1.0 - fat_cushion_zone * 0.45) + 136.0 * (fat_cushion_zone * 0.45)
-    base_rough = base_rough * (1.0 - bony_shine_zone * 0.60) + 102.0 * (bony_shine_zone * 0.60)
-    base_rough = base_rough * (1.0 - t_zone * 0.90) + 84.0 * (t_zone * 0.90)
-    base_rough = base_rough * (1.0 - lip_mask * 0.95) + 58.0 * (lip_mask * 0.95)
-    base_rough = base_rough * (1.0 - scalp_mask * 0.85) + 195.0 * (scalp_mask * 0.85)
-    base_rough = np.clip(base_rough - pore_h * 3.2, 52.0, 210.0)
+    base_rough = np.full((H, W), 166.0, dtype=np.float32)  # 0.65 velvety skin baseline
+    base_rough = base_rough * (1.0 - cheek_zone * 0.85) + 188.0 * (cheek_zone * 0.85)
+    base_rough = base_rough * (1.0 - fat_cushion_zone * 0.55) + 178.0 * (fat_cushion_zone * 0.55)
+    base_rough = base_rough * (1.0 - bony_shine_zone * 0.60) + 136.0 * (bony_shine_zone * 0.60)
+    base_rough = base_rough * (1.0 - t_zone * 0.90) + 116.0 * (t_zone * 0.90)
+    base_rough = base_rough * (1.0 - lip_mask * 0.95) + 72.0 * (lip_mask * 0.95)
+    base_rough = base_rough * (1.0 - scalp_mask * 0.85) + 215.0 * (scalp_mask * 0.85)
+    base_rough = np.clip(base_rough - pore_h * 4.5 + mottle_h * 4.0, 68.0, 224.0)
 
     # Cavity Ambient Occlusion into Red channel of ORM (nostrils, eyes, ears, navel, clavicle, underbust & glute fold)
     ao_nostril = np.exp(-0.5 * ((absx - 0.008) / 0.006) ** 2) * np.exp(-0.5 * ((py - 1.514) / 0.005) ** 2) * smoothstep(0.085, 0.105, pz) * 0.45
-    ao_eye_socket = np.exp(-0.5 * ((absx - 0.028) / 0.014) ** 2) * np.exp(-0.5 * ((py - 1.552) / 0.009) ** 2) * smoothstep(0.065, 0.088, pz) * 0.30
+    ao_eye_socket = np.exp(-0.5 * ((absx - 0.028) / 0.014) ** 2) * np.exp(-0.5 * ((py - 1.552) / 0.009) ** 2) * smoothstep(0.065, 0.088, pz) * 0.28
     ao_navel = np.exp(-0.5 * (absx / 0.011) ** 2) * np.exp(-0.5 * ((py - 1.036) / 0.012) ** 2) * smoothstep(0.06, 0.10, pz) * 0.42
     ao_clavicle = np.exp(-0.5 * ((absx - 0.045) / 0.032) ** 2) * np.exp(-0.5 * ((py - 1.356) / 0.010) ** 2) * smoothstep(0.03, 0.075, pz) * 0.24
     ao_underbust = np.exp(-0.5 * ((py - 1.148) / 0.012) ** 2) * (1.0 - smoothstep(0.08, 0.14, absx)) * smoothstep(0.06, 0.12, pz) * 0.22
     ao_glute_fold = np.exp(-0.5 * ((py - 0.762) / 0.014) ** 2) * (1.0 - smoothstep(0.09, 0.16, absx)) * smoothstep(-0.02, -0.09, pz) * 0.26
     ao_val = np.clip(1.0 - (ao_nostril + ao_eye_socket + ao_navel + ao_clavicle + ao_underbust + ao_glute_fold), 0.36, 1.0) * 255.0
 
-    rough_blend = np.clip(skin_zone.astype(np.float32) * 0.88 + scalp_mask * 0.85, 0.0, 1.0)
+    rough_blend = np.clip(skin_zone.astype(np.float32) * 0.92 + scalp_mask * 0.90, 0.0, 1.0)
     mr[:, :, 0] = ao_val * mask.astype(np.float32) + 255.0 * (1.0 - mask.astype(np.float32))
     mr[:, :, 1] = mr[:, :, 1] * (1.0 - rough_blend) + base_rough * rough_blend
     mr[:, :, 2] = 0.0
@@ -786,11 +823,12 @@ def enhance_skin_textures(bc_bytes, mr_bytes, nm_bytes, pos, uv, indices):
     return out_bc.getvalue(), out_mr.getvalue(), out_nm.getvalue()
 
 
-def enhance_eye_texture(eye_bytes, seed=7):
+def enhance_eye_texture(eye_bytes, seed=7, cx_norm=0.5135, cy_norm=0.418):
     im = Image.open(io.BytesIO(eye_bytes)).convert("RGBA")
     arr = np.array(im, dtype=np.float32)
     H, W = arr.shape[:2]
-    cx, cy = W * 0.5, H * 0.5
+    # Align exact Model.glb mirrored Left/Right iris UV center calmly forward inside aperture
+    cx, cy = W * cx_norm, H * cy_norm
 
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     dx = xx - cx
@@ -809,24 +847,24 @@ def enhance_eye_texture(eye_bytes, seed=7):
     fibers = radial_noise_1[ang_idx]
     bundles = radial_noise_2[ang_idx]
 
-    t = (r - 68.0) / (194.0 - 68.0)
-    iris_mask = smoothstep(64.0, 72.0, r) * (1.0 - smoothstep(186.0, 198.0, r))
-    pupil_mask = 1.0 - smoothstep(65.0, 72.0, r)
+    t = (r - 58.0) / (196.0 - 58.0)
+    iris_mask = smoothstep(54.0, 62.0, r) * (1.0 - smoothstep(188.0, 200.0, r))
+    pupil_mask = 1.0 - smoothstep(56.0, 62.0, r)
 
-    # Realistic natural biological iris palette (never cartoon neon)
-    col_blue = np.array([62.0, 102.0, 132.0], dtype=np.float32)
-    col_ice = np.array([118.0, 162.0, 188.0], dtype=np.float32)
-    col_honey = np.array([162.0, 112.0, 44.0], dtype=np.float32)
-    col_amber = np.array([114.0, 70.0, 26.0], dtype=np.float32)
-    col_charcoal = np.array([15.0, 17.0, 21.0], dtype=np.float32)
+    # Central Heterochromia: deep charcoal limbal ring -> amber honey -> luminous mineral blue core
+    col_blue = np.array([62.0, 118.0, 162.0], dtype=np.float32)
+    col_ice = np.array([132.0, 186.0, 218.0], dtype=np.float32)
+    col_honey = np.array([186.0, 128.0, 48.0], dtype=np.float32)
+    col_amber = np.array([124.0, 74.0, 26.0], dtype=np.float32)
+    col_charcoal = np.array([12.0, 14.0, 18.0], dtype=np.float32)
 
     t_wavy = t + 0.055 * bundles + 0.02 * fibers
-    w_honey = smoothstep(0.26, 0.46, t_wavy) * (1.0 - smoothstep(0.72, 0.88, t_wavy))
-    w_limbus = smoothstep(0.70, 0.86, t_wavy)
+    w_honey = smoothstep(0.24, 0.44, t_wavy) * (1.0 - smoothstep(0.68, 0.84, t_wavy))
+    w_limbus = smoothstep(0.68, 0.84, t_wavy)
     w_blue = np.clip(1.0 - w_honey - w_limbus, 0.0, 1.0)
 
-    fleck = np.clip(0.5 + 0.5 * fibers + 0.35 * np.sin(r * 0.25 + bundles * 6.0), 0.0, 1.0)
-    blue_mix = col_blue[None, None, :] * (1.0 - 0.55 * fleck[..., None]) + col_ice[None, None, :] * (0.55 * fleck[..., None])
+    fleck = np.clip(0.5 + 0.5 * fibers + 0.35 * np.sin(r * 0.28 + bundles * 6.0), 0.0, 1.0)
+    blue_mix = col_blue[None, None, :] * (1.0 - 0.58 * fleck[..., None]) + col_ice[None, None, :] * (0.58 * fleck[..., None])
     honey_mix = col_amber[None, None, :] * (1.0 - 0.65 * fleck[..., None]) + col_honey[None, None, :] * (0.65 * fleck[..., None])
 
     iris_rgb = (
@@ -838,18 +876,19 @@ def enhance_eye_texture(eye_bytes, seed=7):
     collarette = np.exp(-0.5 * ((t_wavy - 0.34) / 0.04) ** 2) * 0.24
     iris_rgb *= (1.0 - collarette[..., None])
 
-    pupil_rgb = np.array([6.0, 6.0, 8.0], dtype=np.float32)
+    pupil_rgb = np.array([4.0, 4.0, 6.0], dtype=np.float32)
 
-    sclera_mask = smoothstep(194.0, 210.0, r)
-    sclera_rgb = np.clip(arr[:, :, :3] * np.array([1.02, 1.03, 1.03], dtype=np.float32), 0, 232)
+    sclera_mask = smoothstep(194.0, 212.0, r)
+    # Healthy warm-bright human sclera near limbus
+    sclera_rgb = np.clip(arr[:, :, :3] * np.array([1.14, 1.12, 1.10], dtype=np.float32) + 26.0, 198, 244)
 
     out_rgb = arr[:, :, :3].copy()
     out_rgb = out_rgb * (1.0 - sclera_mask[..., None]) + sclera_rgb * sclera_mask[..., None]
     out_rgb = out_rgb * (1.0 - iris_mask[..., None]) + iris_rgb * iris_mask[..., None]
     out_rgb = out_rgb * (1.0 - pupil_mask[..., None]) + pupil_rgb[None, None, :] * pupil_mask[..., None]
 
-    # Subtle natural upper-eyelid ambient shadow on top quadrant of eyeball
-    lid_shadow = 1.0 - 0.24 * (1.0 - smoothstep(cy - 180.0, cy - 35.0, yy))
+    # Gentle upper eyelid ambient shadow without darkening the iris core
+    lid_shadow = 1.0 - 0.18 * (1.0 - smoothstep(cy - 175.0, cy - 35.0, yy))
     out_rgb *= lid_shadow[..., None]
 
     arr[:, :, :3] = np.clip(out_rgb, 0, 255)
@@ -869,37 +908,42 @@ def generate_hair_strand_texture():
     alpha = np.zeros((H, W), dtype=np.float32)
     strand_val = np.zeros((H, W), dtype=np.float32)
 
-    for _ in range(260):
-        u0 = rng.uniform(0.06, 0.94)
-        freq = rng.uniform(1.8, 3.8)
+    # 620 dense fine obsidian hair filaments + rich upper lock volume with staggered wispy tips
+    for _ in range(620):
+        u0 = rng.uniform(0.08, 0.92)
+        freq = rng.uniform(1.6, 3.6)
         phase = rng.uniform(0, 2 * math.pi)
-        amp = rng.uniform(0.008, 0.022) * (0.20 + 0.80 * v[:, 0])
-        width = rng.uniform(0.0035, 0.0095) * (1.0 - 0.35 * np.maximum(0.0, v[:, 0] - 0.72))
+        amp = rng.uniform(0.005, 0.015) * (0.20 + 0.80 * v[:, 0])
+        width = rng.uniform(0.0024, 0.0062) * (1.0 - 0.42 * np.maximum(0.0, v[:, 0] - 0.68))
+        tip_end = rng.uniform(0.72, 0.98)
+        tip_fade_s = 1.0 - smoothstep(tip_end - 0.18, tip_end, v[:, 0])
         center = u0 + amp * np.sin(v[:, 0] * freq * math.pi + phase)
         dist = np.abs(u - center[:, None]) / width[:, None]
-        s = np.exp(-0.5 * (dist ** 2)) * rng.uniform(0.55, 1.0)
+        s = np.exp(-0.5 * (dist ** 2)) * tip_fade_s[:, None] * rng.uniform(0.65, 1.0)
         alpha = np.maximum(alpha, s)
-        strand_val += s * rng.uniform(0.6, 1.15)
+        strand_val += s * rng.uniform(0.65, 1.15)
 
-    edge_fade = smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.84, 1.0, u))
-    tip_noise = 0.74 + 0.26 * np.sin(u * 52.0 + 0.7) * np.cos(u * 89.0)
-    tip_fade = 1.0 - smoothstep(0.76 * tip_noise, 1.0, v)
+    core_body = smoothstep(0.14, 0.30, u) * (1.0 - smoothstep(0.70, 0.86, u)) * (1.0 - smoothstep(0.54, 0.78, v)) * 0.88
+    alpha = np.maximum(alpha, core_body)
+    edge_fade = smoothstep(0.02, 0.18, u) * (1.0 - smoothstep(0.82, 0.98, u))
     root_fade = smoothstep(0.0, 0.05, v)
-    alpha = np.clip(alpha * edge_fade * tip_fade * root_fade * 1.15, 0.0, 1.0)
+    alpha = np.clip(alpha * edge_fade * root_fade * 1.25, 0.0, 1.0)
 
     shade = np.clip(strand_val / (strand_val.max() + 1e-6), 0.0, 1.0)
+    # Deep Indian jet-black melanin with very subtle espresso secondary cortical sheen
     rgba = np.zeros((H, W, 4), dtype=np.uint8)
-    rgba[:, :, 0] = np.clip(5 + 16 * shade, 0, 255).astype(np.uint8)
-    rgba[:, :, 1] = np.clip(4 + 13 * shade, 0, 255).astype(np.uint8)
-    rgba[:, :, 2] = np.clip(6 + 13 * shade, 0, 255).astype(np.uint8)
+    rgba[:, :, 0] = np.clip(3 + 10 * shade, 0, 255).astype(np.uint8)
+    rgba[:, :, 1] = np.clip(2 + 8 * shade, 0, 255).astype(np.uint8)
+    rgba[:, :, 2] = np.clip(4 + 9 * shade, 0, 255).astype(np.uint8)
     rgba[:, :, 3] = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
 
     dx = np.roll(shade, -1, axis=1) - np.roll(shade, 1, axis=1)
     dy = np.roll(shade, -1, axis=0) - np.roll(shade, 1, axis=0)
+    # Gentle smooth silk strand normals (no noisy white/gray specular glitter!)
     nm = np.zeros((H, W, 4), dtype=np.uint8)
-    nm[:, :, 0] = np.clip(128 - dx * 95.0, 0, 255).astype(np.uint8)
-    nm[:, :, 1] = np.clip(128 - dy * 30.0, 0, 255).astype(np.uint8)
-    nm[:, :, 2] = 248
+    nm[:, :, 0] = np.clip(128 - dx * 28.0, 64, 192).astype(np.uint8)
+    nm[:, :, 1] = np.clip(128 - dy * 12.0, 96, 160).astype(np.uint8)
+    nm[:, :, 2] = 252
     nm[:, :, 3] = 255
 
     b_col = io.BytesIO()
@@ -994,49 +1038,49 @@ def build_long_wavy_hair_mesh(joint_names):
                 for ci in range(cols_per_row - 1):
                     indices.extend([r0 + ci, r1 + ci, r0 + ci + 1, r0 + ci + 1, r1 + ci, r1 + ci + 1])
 
-    n_seg = 40
-    for s_idx in range(110):
-        is_side = s_idx < 28
-        is_halo = s_idx >= 94
+    n_seg = 44
+    for s_idx in range(140):
+        is_side = s_idx < 34
+        is_halo = s_idx >= 118
 
         if is_side:
-            # Side-framing waves emerging behind/below the ear/temple hairline of Baked hair cards
+            # Side-framing waves emerging behind/below the ear/temple hairline of Fitted cards
             side_sign = 1.0 if (s_idx % 2 == 0) else -1.0
-            az = side_sign * rng.uniform(1.48, 2.05)
+            az = side_sign * rng.uniform(1.42, 2.02)
             y_start = rng.uniform(1.535, 1.595)
-            length_y = rng.uniform(0.36, 0.52)
-            wave_amp = rng.uniform(0.010, 0.018)
-            w_base = rng.uniform(0.024, 0.036)
+            length_y = rng.uniform(0.38, 0.54)
+            wave_amp = rng.uniform(0.011, 0.019)
+            w_base = rng.uniform(0.022, 0.034)
         elif is_halo:
             az = rng.uniform(-3.14, 3.14)
             if abs(az) < 1.55:
                 az = math.copysign(rng.uniform(1.60, 3.14), az if az != 0 else 1.0)
-            y_start = rng.uniform(1.555, 1.615)
-            length_y = rng.uniform(0.42, 0.56)
-            wave_amp = rng.uniform(0.014, 0.024)
+            y_start = rng.uniform(1.560, 1.615)
+            length_y = rng.uniform(0.44, 0.58)
+            wave_amp = rng.uniform(0.015, 0.025)
             w_base = rng.uniform(0.012, 0.020)
         else:
             layer = s_idx % 3
             az = rng.uniform(-3.14, 3.14)
             if abs(az) < 1.62:
                 az = math.copysign(rng.uniform(1.62, 3.14), az if az != 0 else 1.0)
-            y_start = rng.uniform(1.560, 1.622) - layer * 0.004
-            length_y = rng.uniform(0.50, 0.62) - layer * 0.012
-            wave_amp = rng.uniform(0.012, 0.022) * (0.85 + 0.2 * layer)
-            w_base = rng.uniform(0.028, 0.044)
+            y_start = rng.uniform(1.562, 1.624) - layer * 0.004
+            length_y = rng.uniform(0.50, 0.64) - layer * 0.014
+            wave_amp = rng.uniform(0.013, 0.023) * (0.85 + 0.2 * layer)
+            w_base = rng.uniform(0.026, 0.042)
 
         pts = []
         widths = []
         rolls = []
-        wave_freq = rng.uniform(2.8, 4.2)
+        wave_freq = rng.uniform(2.6, 4.0)
         wave_phase = rng.uniform(0, 2 * math.pi)
-        layer_off = 0.006 if is_halo else (0.0025 * (s_idx % 3))
+        layer_off = 0.006 if is_halo else (0.0024 * (s_idx % 3))
 
         for i in range(n_seg):
             t = i / float(n_seg - 1)
             y = y_start - t * length_y
 
-            # Root anchored smoothly inside Baked hair cards nape/crown shell, flowing out cleanly past shoulders
+            # Root anchored smoothly inside Fitted cards crown shell, flowing naturally down over back
             norm_y = float(np.clip((y - 1.540) / 0.110, 0.0, 1.0))
             skull_arch = math.sqrt(max(0.08, 1.0 - norm_y * norm_y))
             r_skull_x = 0.078 * skull_arch + layer_off
@@ -1048,27 +1092,27 @@ def build_long_wavy_hair_mesh(joint_names):
             if is_side:
                 side_sign = 1.0 if math.sin(az) >= 0 else -1.0
                 px_skull = math.sin(az) * r_skull_x
-                px_drape = side_sign * (0.092 + 0.058 * math.sin(body_t * math.pi * 0.68))
+                px_drape = side_sign * (0.090 + 0.056 * math.sin(body_t * math.pi * 0.68))
                 px = px_skull * (1.0 - nape_blend) + px_drape * nape_blend
                 pz_skull = -0.006 + math.cos(az) * r_skull_z
-                pz_drape = -0.015 * (1.0 - body_t) - 0.055 * body_t + layer_off
+                pz_drape = -0.012 * (1.0 - body_t) - 0.052 * body_t + layer_off
                 pz = pz_skull * (1.0 - nape_blend) + pz_drape * nape_blend
             else:
-                spread_x = r_skull_x * (1.0 - nape_blend) + (0.096 + 0.068 * math.sin(body_t * math.pi * 0.65) + layer_off) * nape_blend
+                spread_x = r_skull_x * (1.0 - nape_blend) + (0.095 + 0.068 * math.sin(body_t * math.pi * 0.65) + layer_off) * nape_blend
                 px = math.sin(az) * spread_x
                 pz_skull = -0.010 + math.cos(az) * r_skull_z
                 back_z_surface = -0.084 + 0.032 * float(smoothstep(1.30, 1.04, y))
                 pz_drape = min(-0.082, back_z_surface - 0.018 - layer_off) + math.cos(az) * 0.028
                 pz = pz_skull * (1.0 - nape_blend) + pz_drape * nape_blend
 
-            wave_env = float(smoothstep(0.08, 0.32, t)) * (1.0 - 0.08 * t)
+            wave_env = float(smoothstep(0.08, 0.30, t)) * (1.0 - 0.06 * t)
             wx = math.sin(t * wave_freq * math.pi + wave_phase) * wave_amp * wave_env
             wz = math.cos(t * wave_freq * math.pi * 0.85 + wave_phase * 1.3) * (wave_amp * 0.54) * wave_env
 
             pts.append(np.array([px + wx, y, pz + wz], dtype=np.float32))
-            root_taper = 0.55 + 0.45 * float(smoothstep(0.0, 0.14, t))
-            widths.append(w_base * root_taper * (1.0 - 0.25 * float(smoothstep(0.65, 1.0, t))))
-            rolls.append(0.22 * math.sin(t * 5.0 + wave_phase))
+            root_taper = 0.52 + 0.48 * float(smoothstep(0.0, 0.14, t))
+            widths.append(w_base * root_taper * (1.0 - 0.38 * float(smoothstep(0.62, 1.0, t))))
+            rolls.append(0.24 * math.sin(t * 5.0 + wave_phase))
 
         add_strand_ribbon(pts, widths, rolls)
 
@@ -1246,14 +1290,14 @@ def extract_skinfit_garment(
     g_idx = np.array(out_tris, dtype=np.uint32).reshape(-1)
     g_morphs = [(m_name, np.array(lst, dtype=np.float32)) for (m_name, _), lst in zip(morph_deltas, out_morphs)]
 
-    # Smooth outward-biased offset so concave underbust / hip creases bridge tautly without clipping skin
+    # Smooth outward-biased offset so concave underbust / hip creases bridge tautly without any Z-fighting
     edge_dist = np.maximum(0.0, -g_sdf)
     hem_tuck = smoothstep(0.0, 0.008, edge_dist)
-    seam_off = offset_m * (0.64 + 0.36 * hem_tuck)
+    seam_off = offset_m * (0.78 + 0.22 * hem_tuck)
 
     y_lo, y_hi = band_y_range
     band_weight = smoothstep(y_lo - 0.002, y_lo + 0.003, g_pos[:, 1]) * (1.0 - smoothstep(y_hi - 0.003, y_hi + 0.003, g_pos[:, 1]))
-    band_thickness = band_weight * 0.0009
+    band_thickness = band_weight * 0.0012
 
     rad_xz = np.stack([g_pos[:, 0], np.zeros_like(edge_dist), g_pos[:, 2]], axis=-1)
     rad_len = np.linalg.norm(rad_xz, axis=1, keepdims=True)
@@ -1265,25 +1309,42 @@ def extract_skinfit_garment(
     if bridge_mode == "bra":
         cup_zone = smoothstep(1.130, 1.158, g_pos[:, 1]) * (1.0 - smoothstep(1.245, 1.285, g_pos[:, 1])) * smoothstep(0.055, 0.125, g_pos[:, 2])
         sternum = np.exp(-0.5 * (g_pos[:, 0] / 0.042) ** 2) * cup_zone
-        extra_bridge = cup_zone * 0.0046 + sternum * 0.0042
+        extra_bridge = cup_zone * 0.0044 + sternum * 0.0040
     elif bridge_mode == "shorts":
         ab_front = smoothstep(0.90, 0.96, g_pos[:, 1]) * smoothstep(0.05, 0.12, g_pos[:, 2])
         cleft = np.exp(-0.5 * (g_pos[:, 0] / 0.028) ** 2) * smoothstep(0.76, 0.80, g_pos[:, 1]) * (1.0 - smoothstep(0.91, 0.96, g_pos[:, 1])) * smoothstep(-0.04, -0.11, g_pos[:, 2])
-        extra_bridge = ab_front * 0.0018 + cleft * 0.0046
+        extra_bridge = ab_front * 0.0022 + cleft * 0.0046
 
     g_pos = g_pos + push_dir * (seam_off + band_thickness + extra_bridge)[:, None]
+
+    # 3-pass Taubin-style boundary-only fairing removes every sawtooth triangle stair on straps, scoop neck & boyshort hems
+    is_bnd = np.abs(g_sdf) < 1e-5
+    bnd_adj = [set() for _ in range(len(g_pos))]
+    for ta, tb, tc in out_tris:
+        for u_v, w_v in ((ta, tb), (tb, tc), (tc, ta)):
+            if is_bnd[u_v] and is_bnd[w_v]:
+                bnd_adj[u_v].add(w_v)
+                bnd_adj[w_v].add(u_v)
+    for _pass in range(3):
+        snap_p = g_pos.copy()
+        for vi in np.where(is_bnd)[0]:
+            nbs = bnd_adj[vi]
+            if len(nbs) >= 2:
+                avg_p = snap_p[list(nbs)].mean(axis=0)
+                g_pos[vi] = snap_p[vi] * 0.45 + avg_p * 0.55
+
     g_norm = recompute_welded_normals(g_pos, g_idx)
 
     # Seamless cylindrical interlock-knit UV coordinates
     ang = np.arctan2(g_pos[:, 0], g_pos[:, 2]) / (2.0 * math.pi) + 0.5
     g_uv = np.stack([ang * 8.0, (g_pos[:, 1] - 0.70) * 14.0], axis=-1).astype(np.float32)
 
-    # Subtle elastic compression band & flatlock seam shade via vertex COLOR_0
-    band_edge = np.exp(-0.5 * ((g_pos[:, 1] - y_hi) / 0.0026) ** 2)
-    hem_stitch = np.exp(-0.5 * ((edge_dist - 0.0045) / 0.0022) ** 2)
-    c_mul = 1.0 - band_weight * 0.14 + band_edge * 0.12 + hem_stitch * 0.08
-    c_mul = np.clip(c_mul, 0.80, 1.18).astype(np.float32)
-    g_col = np.stack([c_mul, c_mul * 0.985, c_mul * 1.02], axis=-1).astype(np.float32)
+    # Clean elastic compression underband & flatlock seam hem relief via vertex COLOR_0
+    band_edge = np.exp(-0.5 * ((g_pos[:, 1] - y_hi) / 0.0024) ** 2)
+    hem_stitch = np.exp(-0.5 * ((edge_dist - 0.0038) / 0.0020) ** 2)
+    c_mul = 1.0 - band_weight * 0.10 + band_edge * 0.09 + hem_stitch * 0.07
+    c_mul = np.clip(c_mul, 0.86, 1.14).astype(np.float32)
+    g_col = np.stack([c_mul, c_mul * 0.99, c_mul * 1.01], axis=-1).astype(np.float32)
 
     return g_pos, g_norm, g_uv, g_joints, g_weights, g_col, g_idx, g_morphs
 
@@ -1298,7 +1359,7 @@ def main():
     idx = read_acc(gltf, bin_data, body_prim["indices"])
     uv0 = read_acc(gltf, bin_data, body_prim["attributes"]["TEXCOORD_0"]).astype(np.float32)
 
-    print("Computing anatomical sculpt & 14 live morph targets on Fitted body...")
+    print("Computing anatomical sculpt & 24 live morph targets on Fitted body...")
     base_delta, morph_deltas = compute_sculpt_deltas(pos)
     new_pos = (pos + base_delta).astype(np.float32)
     new_norm = recompute_welded_normals(new_pos, idx)
@@ -1343,7 +1404,7 @@ def main():
         gltf["images"][img_idx]["bufferView"] = bv_idx
         gltf["images"][img_idx]["mimeType"] = "image/png"
 
-    print("Upgrading 4K skin photophysics (BaseColor, Normal pores, Regional Roughness)...")
+    print("Upgrading 4K skin photophysics (BaseColor, Normal pores, Velvet Matte Roughness)...")
     new_bc, new_mr, new_nm = enhance_skin_textures(
         get_img_bytes(3), get_img_bytes(2), get_img_bytes(4), new_pos, uv0, idx
     )
@@ -1352,33 +1413,65 @@ def main():
     replace_img_bytes(4, new_nm)
     Image.open(io.BytesIO(new_bc)).resize((1024, 512)).save(f"{PREVIEW_DIR}/enhanced_skin_bc.png")
 
+    # Dye & tuck Fitted cards hair cap (eliminates gray color & protruding crown updo bun puff!)
+    print("Refining Fitted cards crown hair into deep obsidian black and tucking rear bun puff...")
+    fc_img = Image.open(io.BytesIO(get_img_bytes(0))).convert("RGBA")
+    fc_arr = np.array(fc_img, dtype=np.float32)
+    fc_lum = (0.299 * fc_arr[:, :, 0] + 0.587 * fc_arr[:, :, 1] + 0.114 * fc_arr[:, :, 2]) / 255.0
+    fc_arr[:, :, 0] = np.clip(4.0 + fc_lum * 10.0, 2, 18)
+    fc_arr[:, :, 1] = np.clip(3.0 + fc_lum * 8.0, 2, 15)
+    fc_arr[:, :, 2] = np.clip(5.0 + fc_lum * 9.0, 3, 17)
+    fc_buf = io.BytesIO()
+    Image.fromarray(fc_arr.astype(np.uint8), mode="RGBA").save(fc_buf, format="PNG", optimize=True)
+    replace_img_bytes(0, fc_buf.getvalue())
+
+    fc_mesh = gltf["meshes"][0]
+    fc_prim = fc_mesh["primitives"][0]
+    fc_pos = read_acc(gltf, bin_data, fc_prim["attributes"]["POSITION"]).astype(np.float32).copy()
+    bun_mask = smoothstep(-0.078, -0.112, fc_pos[:, 2]) * smoothstep(1.572, 1.618, fc_pos[:, 1])
+    fc_pos[:, 2] += bun_mask * (-0.074 - fc_pos[:, 2]) * 0.92
+    fc_pos[:, 1] -= bun_mask * np.maximum(0.0, fc_pos[:, 1] - 1.622) * 0.58
+    part_mask = (1.0 - smoothstep(0.004, 0.018, np.abs(fc_pos[:, 0]))) * smoothstep(1.585, 1.625, fc_pos[:, 1]) * smoothstep(0.01, 0.06, fc_pos[:, 2])
+    fc_pos[:, 1] -= part_mask * 0.0028
+    overwrite_accessor_vec3(gltf, bin_data, fc_prim["attributes"]["POSITION"], fc_pos)
+    fc_idx = read_acc(gltf, bin_data, fc_prim["indices"])
+    overwrite_accessor_vec3(gltf, bin_data, fc_prim["attributes"]["NORMAL"], recompute_welded_normals(fc_pos, fc_idx))
+
+    # Clear Individual brow hairs (+0.6 mm +Z) and Articulated lashes (+1.1 mm +Z) from lid skin clipping
+    for mi, dz_off in ((4, 0.0006), (5, 0.0011)):
+        if mi < len(gltf["meshes"]):
+            mp = gltf["meshes"][mi]["primitives"][0]
+            m_pos = read_acc(gltf, bin_data, mp["attributes"]["POSITION"]).astype(np.float32).copy()
+            m_pos[:, 2] += dz_off
+            overwrite_accessor_vec3(gltf, bin_data, mp["attributes"]["POSITION"], m_pos)
+
     print("Configuring Character surface PBR parameters & glTF extensions...")
     skin_mat = gltf["materials"][1]
     skin_mat["pbrMetallicRoughness"]["metallicFactor"] = 0.0
     skin_mat["pbrMetallicRoughness"]["roughnessFactor"] = 1.0
-    skin_mat["occlusionTexture"] = {"index": 2, "texCoord": 0, "strength": 0.55}
-    skin_mat.setdefault("normalTexture", {"index": 4, "texCoord": 0})["scale"] = 1.15
+    skin_mat["occlusionTexture"] = {"index": 2, "texCoord": 0, "strength": 0.58}
+    skin_mat.setdefault("normalTexture", {"index": 4, "texCoord": 0})["scale"] = 1.05
     skin_mat["extensions"] = {
-        "KHR_materials_ior": {"ior": 1.42},
-        "KHR_materials_specular": {"specularFactor": 0.68},
+        "KHR_materials_ior": {"ior": 1.39},
+        "KHR_materials_specular": {"specularFactor": 0.42},
         "KHR_materials_sheen": {
             "sheenColorFactor": [1.0, 0.90, 0.82],
-            "sheenRoughnessFactor": 0.65,
+            "sheenRoughnessFactor": 0.76,
         },
         "KHR_materials_clearcoat": {
-            "clearcoatFactor": 0.14,
-            "clearcoatRoughnessFactor": 0.36,
+            "clearcoatFactor": 0.0,
+            "clearcoatRoughnessFactor": 0.42,
         },
     }
     for eye_idx in (2, 3):
         if eye_idx < len(gltf["materials"]):
             em = gltf["materials"][eye_idx]
-            em["pbrMetallicRoughness"]["roughnessFactor"] = 0.08
+            em["pbrMetallicRoughness"]["roughnessFactor"] = 0.14
             em["extensions"] = {
                 "KHR_materials_ior": {"ior": 1.376},
                 "KHR_materials_clearcoat": {
-                    "clearcoatFactor": 1.0,
-                    "clearcoatRoughnessFactor": 0.03,
+                    "clearcoatFactor": 0.55,
+                    "clearcoatRoughnessFactor": 0.04,
                 },
             }
     if 6 < len(gltf["materials"]):
@@ -1390,8 +1483,8 @@ def main():
         })
 
     print("Painting Central Heterochromia eyes (charcoal limbus -> honey -> crystalline blue)...")
-    new_eye_r = enhance_eye_texture(get_img_bytes(5), seed=7)
-    new_eye_l = enhance_eye_texture(get_img_bytes(6), seed=13)
+    new_eye_r = enhance_eye_texture(get_img_bytes(5), seed=7, cx_norm=0.5135, cy_norm=0.418)
+    new_eye_l = enhance_eye_texture(get_img_bytes(6), seed=13, cx_norm=0.4852, cy_norm=0.418)
     replace_img_bytes(5, new_eye_r)
     replace_img_bytes(6, new_eye_l)
     Image.open(io.BytesIO(new_eye_r)).save(f"{PREVIEW_DIR}/enhanced_eye.png")
@@ -1532,7 +1625,7 @@ def main():
     back_taper = (1.0 - fz_bra) * smoothstep(1.21, 1.30, by) * (1.0 - smoothstep(1.32, 1.38, by)) * 0.020
     bra_outer_x = 0.154 - 0.026 * smoothstep(1.18, 1.33, by) - back_taper
     bra_outer = b_absx - bra_outer_x
-    bra_arm_exc = np.where(arm_w > 0.14, 0.08 * (arm_w - 0.12), -0.05)
+    bra_arm_exc = (arm_w - 0.125) * 0.28
     bra_sdf = np.maximum(np.maximum(bra_bot, bra_top), np.maximum(bra_outer, bra_arm_exc))
 
     fz_back = smoothstep(-0.015, -0.085, bz)
@@ -1540,7 +1633,7 @@ def main():
     shorts_top = by - waist_y
     shorts_bot_y = 0.734 + 0.024 * smoothstep(0.04, 0.155, b_absx) * (1.0 - 0.74 * fz_back)
     shorts_bot = shorts_bot_y - by
-    shorts_arm_exc = np.where(arm_w > 0.08, 0.08 * (arm_w - 0.06), -0.05)
+    shorts_arm_exc = (arm_w - 0.075) * 0.28
     shorts_sdf = np.maximum(np.maximum(shorts_top, shorts_bot), shorts_arm_exc)
 
     el_bc_bytes, el_mr_bytes, el_nm_bytes = generate_skinfit_elastane_maps()
@@ -1587,8 +1680,8 @@ def main():
     })
 
     for g_name, g_sdf, g_off, g_band, g_bridge in [
-        ("Skinfit_SportsBra", bra_sdf, 0.0046, (1.124, 1.154), "bra"),
-        ("Skinfit_Boyshorts", shorts_sdf, 0.0042, (0.946, 0.980), "shorts"),
+        ("Skinfit_SportsBra", bra_sdf, 0.0052, (1.124, 1.154), "bra"),
+        ("Skinfit_Boyshorts", shorts_sdf, 0.0048, (0.948, 0.982), "shorts"),
     ]:
         gp, gn, guv, gj, gw, gcol, gidx, g_morphs = extract_skinfit_garment(
             new_pos, new_norm, idx, body_joints, body_weights, morph_deltas,

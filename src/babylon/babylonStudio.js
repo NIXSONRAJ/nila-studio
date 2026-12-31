@@ -17,6 +17,7 @@ import {
   SceneLoader,
   ShadowGenerator,
   SpotLight,
+  SSAO2RenderingPipeline,
   Texture,
   TransformNode,
   Vector3,
@@ -29,6 +30,7 @@ import {
 import { NilaBiomechanicsController } from "./muscleBiomechanics.js";
 import { HavokBiomechPhysics } from "./havokSoftBody.js";
 import { BabylonWardrobeManager } from "./babylonWardrobe.js";
+import { NatuPyDualSolver } from "./natupySolver.js";
 
 const CAMERA_PRESETS = {
   front: { alpha: Math.PI * 0.5, beta: 1.42, radius: 2.88, target: [0, 0.85, 0] },
@@ -68,29 +70,35 @@ function createStudioEnvironmentCube(scene) {
         const ny = ry / len;
         const nz = rz / len;
 
-        // Warm editorial studio gradient + overhead softbox + front catchlight window
+        // "Studio Small 08" inspired high-contrast dark studio room with focused octaboxes
         const up = Math.max(0, ny * 0.5 + 0.5);
-        let r = 135 + up * 90;
-        let g = 128 + up * 88;
-        let b = 122 + up * 86;
+        let r = 24 + up * 26;
+        let g = 22 + up * 25;
+        let b = 26 + up * 28;
 
-        // Overhead studio softbox (+Y slightly forward)
-        if (ny > 0.55 && Math.abs(nx) < 0.55) {
-          r += 48;
-          g += 46;
-          b += 40;
+        // Overhead warm softbox (+Y)
+        if (ny > 0.72 && Math.abs(nx) < 0.42 && Math.abs(nz) < 0.42) {
+          r += 145;
+          g += 136;
+          b += 122;
         }
-        // Key studio strip (+Z, slightly right) for luminous skin & eye reflections
-        if (nz > 0.62 && nx > -0.15 && nx < 0.68 && ny > -0.1 && ny < 0.72) {
-          r += 54;
-          g += 50;
-          b += 44;
+        // Focused camera-right octabox (+X, +Y, +Z) - crisp catchlights & cheekbone wrap without washing out corneas
+        if (nx > 0.25 && nx < 0.72 && ny > 0.15 && ny < 0.65 && nz > 0.32) {
+          r += 172;
+          g += 158;
+          b += 138;
         }
-        // Cool studio sky rim (-Z)
-        if (nz < -0.58 && ny > 0.05) {
-          r += 18;
-          g += 28;
-          b += 46;
+        // Subtle cool side bounce (-X)
+        if (nx < -0.58 && Math.abs(ny) < 0.45 && Math.abs(nz) < 0.55) {
+          r += 34;
+          g += 42;
+          b += 56;
+        }
+        // Back kicker hair/rim strip (-Z)
+        if (nz < -0.68 && ny > 0.12 && ny < 0.72) {
+          r += 96;
+          g += 110;
+          b += 132;
         }
 
         const idx = (y * size + x) * 4;
@@ -152,16 +160,17 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   const isSoftwareGpu = /SwiftShader|llvmpipe|Software/i.test(backendName);
   const scene = new Scene(engine);
   scene.useRightHandedSystem = true;
-  scene.clearColor = new Color4(0.955, 0.942, 0.916, 1.0);
-  scene.ambientColor = new Color3(0.24, 0.21, 0.19);
+  // Sculpted Atelier charcoal studio backdrop for maximum skin SSS luminosity, hair rim halo & editorial depth
+  scene.clearColor = new Color4(0.105, 0.098, 0.108, 1.0);
+  scene.ambientColor = new Color3(0.08, 0.072, 0.068);
   scene.imageProcessingConfiguration.toneMappingEnabled = true;
   scene.imageProcessingConfiguration.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-  scene.imageProcessingConfiguration.exposure = 1.06;
-  scene.imageProcessingConfiguration.contrast = 1.08;
+  scene.imageProcessingConfiguration.exposure = 1.14;
+  scene.imageProcessingConfiguration.contrast = 1.14;
 
-  // Instant local PBR IBL studio softbox cube (zero CDN requests)
+  // Instant local high-contrast PBR IBL studio softbox cube (zero CDN requests)
   scene.environmentTexture = createStudioEnvironmentCube(scene);
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = 0.62;
 
   // Create studio camera facing +Z front face smoothly in RHS
   const pInit = CAMERA_PRESETS.front;
@@ -185,44 +194,49 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   camera.attachControl(canvas, true);
 
   const hemi = new HemisphericLight("StudioHemi", new Vector3(0, 1, 0.25), scene);
-  hemi.intensity = 0.82;
-  hemi.diffuse = new Color3(1.0, 0.97, 0.93);
-  hemi.groundColor = new Color3(0.76, 0.62, 0.54);
+  hemi.intensity = 0.38;
+  hemi.diffuse = new Color3(0.92, 0.94, 0.98);
+  hemi.groundColor = new Color3(0.36, 0.26, 0.22);
 
-  const keyLight = new DirectionalLight("KeySoftbox", new Vector3(-0.55, -0.78, -0.72).normalize(), scene);
-  keyLight.position = new Vector3(1.6, 2.7, 2.3);
-  keyLight.intensity = 2.25;
-  keyLight.diffuse = new Color3(1.0, 0.955, 0.90);
+  const keyLight = new DirectionalLight("KeySoftbox", new Vector3(-0.42, -0.62, -0.78).normalize(), scene);
+  keyLight.position = new Vector3(1.5, 2.55, 2.05);
+  keyLight.intensity = 2.55;
+  keyLight.diffuse = new Color3(1.0, 0.945, 0.875);
 
-  const rimLight = new DirectionalLight("RimHalo", new Vector3(0.45, -0.35, 0.82).normalize(), scene);
-  rimLight.position = new Vector3(-1.5, 2.3, -2.1);
-  rimLight.intensity = 1.85;
-  rimLight.diffuse = new Color3(0.86, 0.92, 1.0);
+  const rimLight = new DirectionalLight("RimHalo", new Vector3(0.48, -0.32, 0.82).normalize(), scene);
+  rimLight.position = new Vector3(-1.35, 2.35, -2.0);
+  rimLight.intensity = 2.25;
+  rimLight.diffuse = new Color3(0.84, 0.90, 1.0);
+
+  const fillLight = new DirectionalLight("CoolSideFill", new Vector3(0.75, -0.18, -0.45).normalize(), scene);
+  fillLight.position = new Vector3(-1.6, 1.5, 1.1);
+  fillLight.intensity = 0.62;
+  fillLight.diffuse = new Color3(0.82, 0.88, 0.98);
 
   const catchLight = new SpotLight(
     "EyeCatchlight",
-    new Vector3(0.18, 1.72, 1.45),
-    new Vector3(-0.12, -0.15, -1.0).normalize(),
-    Math.PI * 0.35,
-    4,
+    new Vector3(0.16, 1.69, 1.25),
+    new Vector3(-0.11, -0.12, -1.0).normalize(),
+    Math.PI * 0.28,
+    6,
     scene
   );
-  catchLight.intensity = 1.15;
+  catchLight.intensity = 0.95;
   catchLight.diffuse = new Color3(1.0, 0.98, 0.96);
 
   const shadowGen = new ShadowGenerator(isSoftwareGpu ? 1024 : 2048, keyLight);
   shadowGen.usePercentageCloserFiltering = !isSoftwareGpu;
   shadowGen.filteringQuality = isSoftwareGpu ? ShadowGenerator.QUALITY_LOW : ShadowGenerator.QUALITY_HIGH;
-  shadowGen.bias = 0.0005;
-  shadowGen.normalBias = 0.014;
+  shadowGen.bias = 0.0004;
+  shadowGen.normalBias = 0.012;
 
-  // Ground travertine studio plinth
+  // Ground matte studio plinth
   const plinth = MeshBuilder.CreateDisc("StudioFloor", { radius: 2.8, tessellation: 72 }, scene);
   plinth.rotation.x = -Math.PI * 0.5;
   plinth.position.y = -0.002;
   const plinthMat = new PBRMaterial("StudioFloorMat", scene);
-  plinthMat.albedoColor = new Color3(0.90, 0.875, 0.835);
-  plinthMat.roughness = 0.88;
+  plinthMat.albedoColor = new Color3(0.15, 0.142, 0.155);
+  plinthMat.roughness = 0.92;
   plinthMat.metallic = 0.0;
   plinth.material = plinthMat;
   plinth.receiveShadows = true;
@@ -230,22 +244,45 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
 
   // Full MSAA/Bloom on GPU; lean crisp AA on SwiftShader CPU fallback
   if (!isSoftwareGpu) {
-    const pipeline = new DefaultRenderingPipeline("StudioPipeline", true, scene, [camera]);
-    pipeline.samples = 4;
-    pipeline.fxaaEnabled = true;
-    pipeline.bloomEnabled = true;
-    pipeline.bloomThreshold = 0.88;
-    pipeline.bloomWeight = 0.14;
-    pipeline.bloomKernel = 42;
+    try {
+      const pipeline = new DefaultRenderingPipeline("StudioPipeline", true, scene, [camera]);
+      pipeline.samples = 4;
+      pipeline.fxaaEnabled = true;
+      pipeline.bloomEnabled = true;
+      pipeline.bloomThreshold = 0.90;
+      pipeline.bloomWeight = 0.12;
+      pipeline.bloomKernel = 36;
+    } catch {
+      // Ignore pipeline init failure on restricted drivers
+    }
+    try {
+      const ssao = new SSAO2RenderingPipeline(
+        "StudioSSAO2",
+        scene,
+        { ssaoRatio: 0.5, blurRatio: 0.5 },
+        [camera],
+        false
+      );
+      ssao.radius = 0.22;
+      ssao.totalStrength = 0.48;
+      ssao.expensiveBlur = true;
+      ssao.samples = 16;
+      ssao.maxZ = 8;
+    } catch {
+      // Ignore SSAO2 failure if hardware WebGL2 float targets are unavailable
+    }
   }
 
-  onProgress?.(20, "Loading Nila 4K GLB, 75 morphs & Skin-Fit activewear...");
-  const result = await SceneLoader.ImportMeshAsync("", "/models/", "nila.glb", scene, (evt) => {
-    if (evt.lengthComputable) {
-      const pct = 20 + Math.round((evt.loaded / evt.total) * 58);
-      onProgress?.(pct, "Downloading 4K skin maps, central heterochromia & skinfit layer...");
-    }
-  });
+  onProgress?.(20, "Loading Nila 4K GLB, 75 morphs & NatuPy FEM coefficients...");
+  const [result, natupyBundle] = await Promise.all([
+    SceneLoader.ImportMeshAsync("", "/models/", "nila.glb", scene, (evt) => {
+      if (evt.lengthComputable) {
+        const pct = 20 + Math.round((evt.loaded / evt.total) * 58);
+        onProgress?.(pct, "Downloading 4K skin maps, central heterochromia & skinfit layer...");
+      }
+    }),
+    fetch("/physics/natupy_534.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
 
   const rootContainer = new TransformNode("NilaCharacterRoot", scene);
   const loadedRoot = result.meshes[0];
@@ -276,9 +313,12 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   const biomech = new NilaBiomechanicsController(skeleton, result.meshes, uniformState);
   biomech.setRootNode(rootContainer);
 
-  onProgress?.(91, "Initializing Havok WASM Physics & 6DoF Soft-Tissue Springs...");
+  onProgress?.(91, "Initializing Havok WASM Physics & NatuPy FEM Solver...");
   const havok = new HavokBiomechPhysics(scene, biomech, uniformState);
   await havok.init();
+  if (natupyBundle) {
+    havok.attachNatuPy(new NatuPyDualSolver(natupyBundle, "sports"));
+  }
 
   const wardrobe = new BabylonWardrobeManager(
     scene,
@@ -459,7 +499,7 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     }
 
     const phys = havok.step(dt);
-    biomech.update(dt, elapsed, phys);
+    biomech.update(dt, elapsed, phys, rawDt);
     wardrobe.update(dt, elapsed);
 
     telemetryTimer += dt;
@@ -483,6 +523,8 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
         gestureMode: phys.gestureMode,
         lookMode: uniformState.lookMode,
         morphCount: bodyMesh?.morphTargetManager?.numTargets || 0,
+        natupy: phys.natupy,
+        neckGap: phys.neckGap || wardrobe.neckGapTelemetry,
       });
     }
 
@@ -496,6 +538,7 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
 
   const skinMat = matInfo.byName.get("Fitted body")?.material || null;
   let oilGlowActive = false;
+  let backdropMode = "atelier";
 
   return {
     engine,
@@ -511,15 +554,32 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     setLookMode: (mode) => {
       uniformState.setLookMode(mode);
     },
+    setBackdropMode: (mode) => {
+      backdropMode = mode === "gallery" ? "gallery" : "atelier";
+      if (backdropMode === "gallery") {
+        scene.clearColor = new Color4(0.84, 0.815, 0.78, 1.0);
+        scene.ambientColor = new Color3(0.16, 0.14, 0.13);
+        plinthMat.albedoColor = new Color3(0.76, 0.73, 0.69);
+        hemi.intensity = 0.56;
+        scene.environmentIntensity = 0.74;
+      } else {
+        scene.clearColor = new Color4(0.105, 0.098, 0.108, 1.0);
+        scene.ambientColor = new Color3(0.08, 0.072, 0.068);
+        plinthMat.albedoColor = new Color3(0.15, 0.142, 0.155);
+        hemi.intensity = 0.38;
+        scene.environmentIntensity = 0.62;
+      }
+      return backdropMode;
+    },
     setOilGlow: (on) => {
       oilGlowActive = Boolean(on);
       if (uniformState.markVal) uniformState.markVal.y = oilGlowActive ? 1.0 : 0.0;
       if (skinMat?.clearCoat) {
-        skinMat.clearCoat.intensity = oilGlowActive ? 0.52 : 0.16;
-        skinMat.clearCoat.roughness = oilGlowActive ? 0.13 : 0.34;
+        skinMat.clearCoat.intensity = oilGlowActive ? 0.46 : 0.0;
+        skinMat.clearCoat.roughness = oilGlowActive ? 0.14 : 0.38;
       }
       if (skinMat?.bumpTexture) {
-        skinMat.bumpTexture.level = oilGlowActive ? 1.48 : 1.22;
+        skinMat.bumpTexture.level = oilGlowActive ? 1.38 : 1.05;
       }
       return oilGlowActive;
     },

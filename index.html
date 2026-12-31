@@ -6,6 +6,7 @@
     <title>Nila Fitting Studio — Babylon.js & Havok Biomechanics</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%239b432b'/></svg>" />
     <link rel="stylesheet" href="/src/styles.css" />
+    <script src="https://js.puter.com/v2/" async></script>
   </head>
   <body>
     <div class="studio-shell">
@@ -32,6 +33,9 @@
         </div>
 
         <div class="header-actions">
+          <button id="btn-backdrop-mode" class="btn btn-secondary" type="button" aria-pressed="false">
+            Backdrop: Atelier Dark
+          </button>
           <button id="btn-havok-wire" class="btn btn-secondary" type="button" aria-pressed="false">
             Havok Colliders
           </button>
@@ -252,6 +256,32 @@
                   <input id="s-height" type="range" min="0.92" max="1.08" step="0.005" value="1.00" />
                 </div>
               </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Puter.js AI Auto-Sculpt &amp; Git Safety</h2>
+                  <span class="section-note" id="ai-commit-count">1 Commit (v0)</span>
+                </div>
+                <div class="chip-grid" style="margin-block-end: 8px;">
+                  <button type="button" class="chip-btn" data-aisculpt="Hyper-realistic Anglo-Dravidian hourglass with matte porcelain skin">Hyper-Real Nila</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Athletic toned dancer waist and sculpted glute shelf">Athletic Dancer</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Soft curvy slim-thick hourglass with plush soft tissue">Slim-Thick Curvy</button>
+                  <button type="button" class="chip-btn" data-aisculpt="Invalid extreme anatomy rollback test">Test Rollback</button>
+                </div>
+                <div style="display:flex; gap:6px; margin-block-end:8px;">
+                  <input id="ai-sculpt-prompt" type="text" placeholder="Describe target proportions / anatomy…" value="Hyper-realistic Anglo-Dravidian hourglass" style="flex:1; min-width:0; padding:7px 10px; border-radius:6px; border:1px solid var(--border-hairline); background:var(--bg-subtle); color:var(--ink-primary); font-size:12px;" />
+                  <button id="btn-ai-sculpt" type="button" class="btn btn-primary" style="padding:6px 12px; font-size:12px;">Auto-Sculpt</button>
+                </div>
+                <div class="chip-grid">
+                  <button id="btn-ai-commit" type="button" class="btn btn-secondary">Commit Snapshot</button>
+                  <button id="btn-ai-rollback" type="button" class="btn btn-secondary">Rollback Last</button>
+                  <button id="btn-puter-cloud" type="button" class="btn btn-ghost">Puter Cloud AI</button>
+                </div>
+                <div class="touch-zone-card" style="margin-block-start:8px;">
+                  <div class="touch-zone-row"><span>Engine</span><strong id="ai-engine-name">Puter Biomech Rule Engine</strong></div>
+                  <div class="touch-zone-row"><span>Validation</span><strong id="ai-sculpt-status">Baseline Verified Anatomy (v0)</strong></div>
+                </div>
+              </div>
             </div>
           </section>
 
@@ -330,6 +360,36 @@
                   <div class="slider-label-row"><label for="j-fingers">All 30 Finger Joints Curl</label><output id="oj-fingers">0.14</output></div>
                   <input id="j-fingers" type="range" min="0" max="1.15" step="0.02" value="0.14" />
                 </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-clavicle">Clavicle Elevation</label><output id="oj-clavicle">0.00</output></div>
+                  <input id="j-clavicle" type="range" min="-0.25" max="0.32" step="0.01" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-wrist">Wrist Flexion L/R</label><output id="oj-wrist">0.00</output></div>
+                  <input id="j-wrist" type="range" min="-0.85" max="0.85" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-ankle">Ankle Dorsiflexion L/R</label><output id="oj-ankle">0.00</output></div>
+                  <input id="j-ankle" type="range" min="-0.72" max="0.78" step="0.02" value="0" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="j-toe">Toe-Off Arch Curl L/R</label><output id="oj-toe">0.00</output></div>
+                  <input id="j-toe" type="range" min="-0.78" max="0.52" step="0.02" value="0" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Real Human Behavioral Engine</h2>
+                  <span class="section-note">Autonomic Micro-Life</span>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Autonomic Behavioral Micro-Movements">
+                  <button type="button" class="chip-btn is-active" data-life="saccades" aria-pressed="true">Eye Saccades</button>
+                  <button type="button" class="chip-btn is-active" data-life="doubleBlink" aria-pressed="true">Natural Double-Blink</button>
+                  <button type="button" class="chip-btn is-active" data-life="breathing" aria-pressed="true">Rib Breathing</button>
+                  <button type="button" class="chip-btn is-active" data-life="weightShift" aria-pressed="true">Balance Sway</button>
+                  <button type="button" class="chip-btn is-active" data-life="hairPendulum" aria-pressed="true">Hair Pendulum</button>
+                </div>
               </div>
             </div>
           </section>
@@ -378,20 +438,20 @@
                   <input id="p-flush-gain" type="range" min="0" max="2.0" step="0.05" value="0.90" />
                 </div>
                 <div class="slider-field">
-                  <div class="slider-label-row"><label for="p-sss">Subsurface Scattering / Translucency</label><output id="op-sss">0.42</output></div>
-                  <input id="p-sss" type="range" min="0" max="1.0" step="0.02" value="0.42" />
+                  <div class="slider-label-row"><label for="p-sss">Subsurface Scattering / Translucency</label><output id="op-sss">0.46</output></div>
+                  <input id="p-sss" type="range" min="0" max="1.0" step="0.02" value="0.46" />
                 </div>
                 <div class="slider-field">
-                  <div class="slider-label-row"><label for="p-pores">4K Pores &amp; Micro-Detail Normal</label><output id="op-pores">1.18</output></div>
-                  <input id="p-pores" type="range" min="0.2" max="2.2" step="0.05" value="1.18" />
+                  <div class="slider-label-row"><label for="p-pores">4K Pores &amp; Micro-Detail Normal</label><output id="op-pores">1.05</output></div>
+                  <input id="p-pores" type="range" min="0.2" max="2.2" step="0.05" value="1.05" />
                 </div>
                 <div class="slider-field">
-                  <div class="slider-label-row"><label for="p-peach">Peach-Fuzz Sheen Halo</label><output id="op-peach">0.28</output></div>
-                  <input id="p-peach" type="range" min="0" max="0.8" step="0.02" value="0.28" />
+                  <div class="slider-label-row"><label for="p-peach">Peach-Fuzz Sheen Halo</label><output id="op-peach">0.22</output></div>
+                  <input id="p-peach" type="range" min="0" max="0.8" step="0.02" value="0.22" />
                 </div>
                 <div class="slider-field">
-                  <div class="slider-label-row"><label for="p-oil">T-Zone Sebum / Oil Sheen</label><output id="op-oil">0.16</output></div>
-                  <input id="p-oil" type="range" min="0" max="0.65" step="0.02" value="0.16" />
+                  <div class="slider-label-row"><label for="p-oil">Coat Gloss / Sweat Wetness</label><output id="op-oil">0.00</output></div>
+                  <input id="p-oil" type="range" min="0" max="0.65" step="0.02" value="0.00" />
                 </div>
                 <div class="slider-field">
                   <div class="slider-label-row"><label for="p-elastic">Havok Soft-Tissue Elasticity</label><output id="op-elastic">1.00x</output></div>
@@ -439,6 +499,8 @@
                   <div class="touch-zone-row"><span>Zone</span><strong id="touch-zone-name">Ready (Bust / Glute / Thigh / Cheek)</strong></div>
                   <div class="touch-zone-row"><span>Softness Compliance</span><strong id="touch-zone-comp">--</strong></div>
                   <div class="touch-zone-row"><span>Resonant Bounce</span><strong id="touch-bounce-hz">2.08 Hz · 0 Boinks</strong></div>
+                  <div class="touch-zone-row"><span>NatuPy 5-DoF FEM</span><strong id="touch-natupy-readout">Sports Hold · 0.0 mm</strong></div>
+                  <div class="touch-zone-row"><span>NeDO Neckline Gap</span><strong id="touch-nedo-readout">Sides 2.36 mm · Mid 16.17 mm</strong></div>
                   <div class="touch-zone-row"><span>Active Look Mode</span><strong id="touch-look-name">Studio PBR</strong></div>
                 </div>
               </div>
@@ -447,9 +509,10 @@
                 <h2>Architecture &amp; Havok Verification</h2>
                 <ul class="physics-notes">
                   <li><strong>Engine:</strong> Babylon.js 9 (auto WebGPU WGSL on Windows GPU / WebGL2 GLSL fallback).</li>
+                  <li><strong>NatuPy FEM (MIT):</strong> Reduced-order 5-DoF adult breast dynamics (none / bra / sports / bikini) driven by thorax acceleration &amp; arm swing.</li>
+                  <li><strong>NeDO Cloth Gap:</strong> Independent lateral strap lock (2.36 mm) vs sternum bridge slack (16.17 mm) with intra-iteration skin clamp.</li>
                   <li><strong>Havok Physics V2:</strong> 14 articulated skeleton capsule colliders + 15 6DoF full-body spring soft-tissue nodes.</li>
-                  <li><strong>Touch Boink Solver:</strong> 4-slot underdamped harmonic waves with localized left/right adipose compliance &amp; Poisson rim bulge.</li>
-                  <li><strong>Skin Photophysics:</strong> 4K Albedo, Normal Pores, Cavity AO, Regional Velvet/T-Zone Roughness, SubSurface SSS, Sheen &amp; ClearCoat.</li>
+                  <li><strong>Skin Photophysics:</strong> 4K Albedo, Normal Pores, Cavity AO, Regional Velvet/T-Zone Roughness, SubSurface SSS &amp; Vellus Sheen.</li>
                 </ul>
               </div>
             </div>

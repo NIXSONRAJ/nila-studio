@@ -163,6 +163,15 @@ const SHARED_GLSL_VERT_BODY = /* glsl */ `
     uNilaDynUpper.y * bustL + uNilaDynUpper.w * bustR - (uNilaDynLower.x * gluteL + uNilaDynLower.y * gluteR) * 0.45
   );
 
+  if (uNilaOptics.x >= 1.5) {
+    float hairEnv = smoothstep(1.50, 0.98, restP.y) * 0.65;
+    float breeze = sin(uNilaHair.w * 2.2 + restP.y * 5.0 + restP.x * 10.0) * 0.004 * hairEnv;
+    worldPos.x += (uNilaHair.x * hairEnv + breeze);
+    worldPos.y += uNilaHair.y * hairEnv;
+    worldPos.z += (uNilaHair.z * hairEnv + cos(uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv);
+    touchDisp = vec3(0.0);
+    havokDisp = vec3(0.0);
+  }
   worldPos.xyz += touchDisp + havokDisp;
   vPositionW = worldPos.xyz;
   vNilaLocal = restP;
@@ -275,7 +284,17 @@ const SHARED_WGSL_VERT_BODY = /* wgsl */ `
     uniforms.uNilaDynUpper.y * bustL + uniforms.uNilaDynUpper.w * bustR - (uniforms.uNilaDynLower.x * gluteL + uniforms.uNilaDynLower.y * gluteR) * 0.45
   );
 
-  worldPos = vec4f(worldPos.xyz + touchDisp + havokDisp, worldPos.w);
+  var hDisp: vec3f = touchDisp + havokDisp;
+  if (uniforms.uNilaOptics.x >= 1.5) {
+    let hairEnv: f32 = smoothstep(1.50, 0.98, restP.y) * 0.65;
+    let breeze: f32 = sin(uniforms.uNilaHair.w * 2.2 + restP.y * 5.0 + restP.x * 10.0) * 0.004 * hairEnv;
+    hDisp = vec3f(
+      uniforms.uNilaHair.x * hairEnv + breeze,
+      uniforms.uNilaHair.y * hairEnv,
+      uniforms.uNilaHair.z * hairEnv + cos(uniforms.uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv
+    );
+  }
+  worldPos = vec4f(worldPos.xyz + hDisp, worldPos.w);
   vertexOutputs.vPositionW = worldPos.xyz;
   vertexOutputs.vNilaLocal = restP;
 
@@ -357,7 +376,7 @@ const SHARED_GLSL_FRAG_BEFORE_LIGHTS = /* glsl */ `
     float mRad = max(0.025, uNilaMarkPos.w);
     float markW = exp(-pow(mDist / (mRad * 0.52), 2.0)) * uNilaMarkVal.x;
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3(1.24, 0.62, 0.64), clamp(markW * 0.58, 0.0, 0.55));
-  } else {
+  } else if (uNilaOptics.x < 1.5) {
     // Elastane textile knit stretch illumination + Lace / Diamond Mesh / Holo modes
     float weaveStretch = clamp(vNilaStrain.z * 0.26 + vNilaStrain.y * 0.16, 0.0, 0.32);
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3(1.16, 1.11, 1.14) + vec3(0.016, 0.012, 0.014), weaveStretch);
@@ -450,6 +469,25 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
           : mix(t2, t3, smoothstep(0.75, 1.15, perf));
       finalColor.rgb = col * (0.72 + 0.28 * ndl) + vec3(0.20, 0.08, 0.22) * rim;
     }
+  } else if (uNilaOptics.x < 0.5) {
+    #ifdef NORMAL
+    vec3 nW = normalize(normalW + vec3(0.0, 0.0005, 0.0));
+    vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
+    float ndv = clamp(dot(nW, vW), 0.0, 1.0);
+    float ndlKey = dot(nW, normalize(vec3(0.45, 0.65, 0.61)));
+    float scatterBand = exp(-pow(ndlKey / 0.26, 2.0)) * smoothstep(-0.45, 0.25, ndlKey);
+    float vellusRim = pow(1.0 - ndv, 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    finalColor.rgb += finalColor.rgb * vec3(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * vNilaTissue.x);
+    finalColor.rgb += vec3(0.036, 0.028, 0.022) * vellusRim;
+    #endif
+  } else if (uNilaOptics.x >= 1.5) {
+    #ifdef NORMAL
+    vec3 nW = normalize(normalW + vec3(0.0, 0.0005, 0.0));
+    vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
+    float hairRim = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.6);
+    float backDot = clamp(dot(nW, normalize(vec3(-0.28, 0.58, -0.76))), 0.0, 1.0);
+    finalColor.rgb += vec3(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot);
+    #endif
   }
 `;
 
@@ -511,7 +549,7 @@ const SHARED_WGSL_FRAG_BEFORE_LIGHTS = /* wgsl */ `
     let mRad: f32 = max(0.025, uniforms.uNilaMarkPos.w);
     let markW: f32 = exp(-pow(mDist / (mRad * 0.52), 2.0)) * uniforms.uNilaMarkVal.x;
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3f(1.24, 0.62, 0.64), clamp(markW * 0.58, 0.0, 0.55));
-  } else {
+  } else if (uniforms.uNilaOptics.x < 1.5) {
     let weaveStretch: f32 = clamp(fragmentInputs.vNilaStrain.z * 0.26 + fragmentInputs.vNilaStrain.y * 0.16, 0.0, 0.32);
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3f(1.16, 1.11, 1.14) + vec3f(0.016, 0.012, 0.014), weaveStretch);
     #ifdef MAINUV1
@@ -608,16 +646,36 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
       }
       finalColor = vec4f(col * (0.72 + 0.28 * ndl) + vec3f(0.20, 0.08, 0.22) * rim, finalColor.a);
     }
+  } else if (uniforms.uNilaOptics.x < 0.5) {
+    #ifdef NORMAL
+    let nW: vec3f = normalize(normalW + vec3f(0.0, 0.0005, 0.0));
+    let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
+    let ndv: f32 = clamp(dot(nW, vW), 0.0, 1.0);
+    let ndlKey: f32 = dot(nW, normalize(vec3f(0.45, 0.65, 0.61)));
+    let scatterBand: f32 = exp(-pow(ndlKey / 0.26, 2.0)) * smoothstep(-0.45, 0.25, ndlKey);
+    let vellusRim: f32 = pow(1.0 - ndv, 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3f(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    let sRgb: vec3f = finalColor.rgb + finalColor.rgb * vec3f(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * fragmentInputs.vNilaTissue.x) + vec3f(0.036, 0.028, 0.022) * vellusRim;
+    finalColor = vec4f(sRgb, finalColor.a);
+    #endif
+  } else if (uniforms.uNilaOptics.x >= 1.5) {
+    #ifdef NORMAL
+    let nW: vec3f = normalize(normalW + vec3f(0.0, 0.0005, 0.0));
+    let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
+    let hairRim: f32 = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.6);
+    let backDot: f32 = clamp(dot(nW, normalize(vec3f(-0.28, 0.58, -0.76))), 0.0, 1.0);
+    finalColor = vec4f(finalColor.rgb + vec3f(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot), finalColor.a);
+    #endif
   }
 #endif
 `;
 
 export class NilaSkinBiomechPlugin extends MaterialPluginBase {
-  constructor(material, sharedState, isGarment = false) {
+  constructor(material, sharedState, isGarment = false, isHair = false) {
     super(material, "NilaSkinBiomech", 215, { NILA_BIOMECH: true }, true, true, false);
     this._state = sharedState;
     this._isGarment = isGarment;
-    this._opticsVec = new Vector4(isGarment ? 1.0 : 0.0, 0.72, 0, 1.0);
+    this._isHair = isHair;
+    this._opticsVec = new Vector4(isHair ? 2.0 : isGarment ? 1.0 : 0.0, 0.72, 0, 1.0);
     this._enabled = true;
     this.markAllDefinesAsDirty();
   }
@@ -654,6 +712,7 @@ export class NilaSkinBiomechPlugin extends MaterialPluginBase {
         { name: "uNilaViz", size: 4, type: "vec4" },
         { name: "uNilaMarkPos", size: 4, type: "vec4" },
         { name: "uNilaMarkVal", size: 4, type: "vec4" },
+        { name: "uNilaHair", size: 4, type: "vec4" },
       ],
     };
   }
@@ -674,11 +733,12 @@ export class NilaSkinBiomechPlugin extends MaterialPluginBase {
     uniformBuffer.updateVector4("uNilaDynLimb", s.dynLimb);
     uniformBuffer.updateVector4("uNilaFlex", s.flex);
     uniformBuffer.updateVector4("uNilaZones", s.zones);
-    this._opticsVec.set(this._isGarment ? 1.0 : 0.0, s.optics.y, s.optics.z, s.optics.w);
+    this._opticsVec.set(this._isHair ? 2.0 : this._isGarment ? 1.0 : 0.0, s.optics.y, s.optics.z, s.optics.w);
     uniformBuffer.updateVector4("uNilaOptics", this._opticsVec);
     uniformBuffer.updateVector4("uNilaViz", s.viz);
     uniformBuffer.updateVector4("uNilaMarkPos", s.markPos);
     uniformBuffer.updateVector4("uNilaMarkVal", s.markVal);
+    uniformBuffer.updateVector4("uNilaHair", s.hair);
   }
 
   getCustomCode(shaderType, shaderLanguage = ShaderLanguage.GLSL) {
@@ -746,6 +806,7 @@ export function createBiomechUniformState() {
     viz: new Vector4(0.0, 1.25, 0.0, 0.0),
     markPos: new Vector4(0.0, 1.15, 0.25, 0.08),
     markVal: new Vector4(0.0, 0.0, 0.0, 0.0),
+    hair: new Vector4(0.0, 0.0, 0.0, 0.0),
     bandCompression: 0.72,
     elasticity: 1.0,
     time: 0,
@@ -788,18 +849,18 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       mat.roughness = 0.96;
       mat.useAmbientOcclusionFromMetallicTextureRed = true;
       mat.useRoughnessFromMetallicTextureGreen = true;
-      mat.ambientTextureStrength = 0.62;
-      if (mat.bumpTexture) mat.bumpTexture.level = 1.22;
+      mat.ambientTextureStrength = 0.42;
+      if (mat.bumpTexture) mat.bumpTexture.level = 1.05;
 
       mat.detailMap.isEnabled = true;
       mat.detailMap.texture = detailTex;
       mat.detailMap.diffuseBlendLevel = 0.10;
-      mat.detailMap.bumpLevel = 0.46;
-      mat.detailMap.roughnessBlendLevel = 0.28;
+      mat.detailMap.bumpLevel = 0.34;
+      mat.detailMap.roughnessBlendLevel = 0.24;
 
       mat.subSurface.isTranslucencyEnabled = true;
-      mat.subSurface.translucencyIntensity = 0.44;
-      mat.subSurface.diffusionDistance = new Color3(0.42, 0.14, 0.08);
+      mat.subSurface.translucencyIntensity = 0.48;
+      mat.subSurface.diffusionDistance = new Color3(0.46, 0.15, 0.08);
       mat.subSurface.tintColor = new Color3(0.92, 0.36, 0.24);
       mat.subSurface.useAlbedoToTintTranslucency = true;
       mat.subSurface.minimumThickness = 0.14;
@@ -809,18 +870,18 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
         if (ssCfg) {
           ssCfg.metersPerUnit = 1.0;
           mat.subSurface.isScatteringEnabled = true;
-          mat.subSurface.scatteringDiffusionProfile = new Color3(0.42, 0.14, 0.08);
+          mat.subSurface.scatteringDiffusionProfile = new Color3(0.46, 0.15, 0.08);
         }
       }
 
       mat.sheen.isEnabled = true;
-      mat.sheen.intensity = 0.30;
+      mat.sheen.intensity = 0.22;
       mat.sheen.color = new Color3(1.0, 0.90, 0.82);
       mat.sheen.roughness = 0.68;
 
       mat.clearCoat.isEnabled = true;
-      mat.clearCoat.intensity = 0.16;
-      mat.clearCoat.roughness = 0.34;
+      mat.clearCoat.intensity = 0.0;
+      mat.clearCoat.roughness = 0.28;
       mat.clearCoat.indexOfRefraction = 1.42;
 
       if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
@@ -843,44 +904,61 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       mesh.receiveShadows = true;
     } else if (mName.includes("cornea") || mName.includes("iris")) {
       mat.metallic = 0.0;
-      mat.roughness = 0.06;
+      mat.roughness = 0.08;
+      mat.environmentIntensity = 0.44;
+      mat.emissiveColor = new Color3(0.055, 0.055, 0.062);
       mat.clearCoat.isEnabled = true;
-      mat.clearCoat.intensity = 1.0;
-      mat.clearCoat.roughness = 0.025;
+      mat.clearCoat.intensity = 0.52;
+      mat.clearCoat.roughness = 0.04;
       mat.clearCoat.indexOfRefraction = 1.376;
+      mesh.receiveShadows = false;
     } else if (mName.includes("nila long waves")) {
-      mat.albedoColor = new Color3(0.018, 0.016, 0.020);
+      mat.albedoColor = new Color3(0.32, 0.30, 0.32);
       mat.metallic = 0.0;
-      mat.roughness = 0.78;
-      mat.specularIntensity = 0.14;
-      mat.environmentIntensity = 0.22;
+      mat.roughness = 0.74;
+      mat.specularIntensity = 0.08;
+      mat.environmentIntensity = 0.12;
       mat.backFaceCulling = false;
       mat.transparencyMode = 3;
-      mat.alphaCutOff = 0.26;
+      mat.alphaCutOff = 0.12;
       mat.needDepthPrePass = true;
       mat.anisotropy.isEnabled = false;
       mat.sheen.isEnabled = false;
+      if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
+        attachedPlugins.push(new NilaSkinBiomechPlugin(mat, uniformState, false, true));
+      }
       mesh.receiveShadows = true;
     } else if (mName.includes("fitted cards") || mName.includes("eyebrows") || mName.includes("lashes")) {
       mat.backFaceCulling = false;
       if (mName.includes("fitted cards")) {
-        mat.albedoColor = new Color3(0.018, 0.016, 0.020);
+        mat.albedoColor = new Color3(0.24, 0.22, 0.24);
         mat.roughness = 0.80;
-        mat.specularIntensity = 0.12;
-        mat.environmentIntensity = 0.20;
+        mat.specularIntensity = 0.05;
+        mat.environmentIntensity = 0.10;
         mat.transparencyMode = 3;
-        mat.alphaCutOff = 0.42;
+        mat.alphaCutOff = 0.34;
         mat.needDepthPrePass = true;
         mat.anisotropy.isEnabled = false;
         mat.sheen.isEnabled = false;
+        if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
+          attachedPlugins.push(new NilaSkinBiomechPlugin(mat, uniformState, false, true));
+        }
+      } else if (mName.includes("lashes")) {
+        mesh.isVisible = false;
       } else {
+        mat.transparencyMode = 2;
+        mat.alpha = 0.78;
+        mat.needDepthPrePass = false;
+        mat.albedoColor = new Color3(0.022, 0.018, 0.018);
+        mat.roughness = 0.46;
         mat.anisotropy.isEnabled = true;
-        mat.anisotropy.intensity = 0.25;
+        mat.anisotropy.intensity = 0.22;
       }
     } else if (mName.includes("enamel") || mName.includes("gums")) {
+      mat.albedoColor = new Color3(0.84, 0.80, 0.75);
       mat.clearCoat.isEnabled = true;
-      mat.clearCoat.intensity = 0.45;
-      mat.clearCoat.roughness = 0.16;
+      mat.clearCoat.intensity = 0.24;
+      mat.clearCoat.roughness = 0.22;
     }
   }
 
