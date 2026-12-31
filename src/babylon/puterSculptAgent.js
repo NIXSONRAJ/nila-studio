@@ -240,9 +240,9 @@ export class PuterSculptAgent {
       state: {
         pose: biomech.pose,
         expression: biomech.expression,
-        garmentType: wardrobe.currentLook,
-        printMode: wardrobe.currentPrint,
-        swatch: wardrobe.currentSwatch,
+        garmentType: wardrobe.activeLook,
+        printMode: wardrobe.activePrint,
+        swatch: wardrobe.activeSwatch,
         behavioralLife: { ...biomech.behavioralLife },
         manualJoints: { ...biomech.manualJoints },
       },
@@ -286,13 +286,13 @@ export class PuterSculptAgent {
       }
     }
 
-    if (snap.state.garmentType && snap.state.garmentType !== wardrobe.currentLook) {
+    if (snap.state.garmentType && snap.state.garmentType !== wardrobe.activeLook) {
       wardrobe.setLook(snap.state.garmentType);
     }
-    if (snap.state.printMode && snap.state.printMode !== wardrobe.currentPrint) {
+    if (snap.state.printMode && snap.state.printMode !== wardrobe.activePrint) {
       wardrobe.setPrintMode(snap.state.printMode);
     }
-    if (snap.state.swatch && snap.state.swatch !== wardrobe.currentSwatch) {
+    if (snap.state.swatch && snap.state.swatch !== wardrobe.activeSwatch) {
       wardrobe.swatchColor(snap.state.swatch);
     }
   }

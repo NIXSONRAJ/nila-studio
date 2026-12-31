@@ -197,9 +197,9 @@ async function bootStudio() {
 
     document.querySelectorAll("[data-pose]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-pose") === biomech.pose));
     document.querySelectorAll("[data-exp]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-exp") === biomech.expression));
-    document.querySelectorAll("[data-look]").forEach((c) => c.classList.toggle("is-active", c.getAttribute("data-look") === wardrobe.currentLook));
-    document.querySelectorAll("[data-swatch]").forEach((s) => s.classList.toggle("is-active", s.getAttribute("data-swatch") === wardrobe.currentSwatch));
-    document.querySelectorAll("[data-print]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-print") === wardrobe.currentPrint));
+    document.querySelectorAll("[data-look]").forEach((c) => c.classList.toggle("is-active", c.getAttribute("data-look") === wardrobe.activeLook));
+    document.querySelectorAll("[data-swatch]").forEach((s) => s.classList.toggle("is-active", s.getAttribute("data-swatch") === wardrobe.activeSwatch));
+    document.querySelectorAll("[data-print]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-print") === wardrobe.activePrint));
     document.querySelectorAll("[data-life]").forEach((b) => {
       const k = b.getAttribute("data-life");
       const active = Boolean(biomech.behavioralLife?.[k]);
