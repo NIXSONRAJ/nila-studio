@@ -316,6 +316,8 @@ function buildSkinnedGarmentFromBody(scene, bodyMesh, biomech, uniformState, nam
   mesh.material = mat;
   mesh.receiveShadows = true;
   mesh.isPickable = true;
+  mesh.alwaysSelectAsActiveMesh = true;
+  mesh.refreshBoundingInfo(true);
   mesh.setEnabled(false);
   return mesh;
 }
@@ -330,11 +332,11 @@ class ClothSkirtSim {
     this.biomech = biomech;
     this.rings = options.rings || 14;
     this.segs = options.segs || 40;
-    this.length = options.length || 0.37;
-    this.topRadiusX = options.topRadiusX || 0.134;
-    this.topRadiusZ = options.topRadiusZ || 0.114;
-    this.flare = options.flare || 1.82;
-    this.pleatAmp = options.pleatAmp || 0.015;
+    this.length = options.length || 0.35;
+    this.topRadiusX = options.topRadiusX || 0.138;
+    this.topRadiusZ = options.topRadiusZ || 0.118;
+    this.flare = options.flare || 1.56;
+    this.pleatAmp = options.pleatAmp || 0.0085;
     this.pleats = options.pleats || 18;
 
     const count = this.rings * this.segs;
@@ -347,22 +349,25 @@ class ClothSkirtSim {
 
     for (let r = 0; r < this.rings; r++) {
       const v = r / (this.rings - 1);
-      const scaleX = 1.0 + Math.pow(v, 0.36) * (this.flare - 1.0);
-      const scaleZ = 1.0 + Math.pow(v, 0.38) * (this.flare * 1.04 - 1.0);
+      // Smooth hourglass waist-to-hip contour (v=0..0.40) transitioning into pleated A-line flare
+      const hipCurve = smoothstep01(0.0, 0.42, v);
+      const skirtFlare = Math.max(0, v - 0.16) / 0.84;
+      const rxBase = this.topRadiusX + 0.062 * hipCurve + 0.022 * skirtFlare;
+      const rzBase = this.topRadiusZ + 0.048 * hipCurve + 0.024 * skirtFlare;
       for (let s = 0; s < this.segs; s++) {
         const u = s / this.segs;
         const a = u * Math.PI * 2;
-        const pleat = Math.sin(a * this.pleats) * this.pleatAmp * v;
-        const rx = this.topRadiusX * scaleX + pleat;
-        const rz = this.topRadiusZ * scaleZ + pleat;
+        const pleat = Math.sin(a * this.pleats) * this.pleatAmp * Math.pow(skirtFlare, 0.85);
+        const rx = rxBase + pleat;
+        const rz = rzBase + pleat;
         const lx = Math.sin(a) * rx;
-        const lz = Math.cos(a) * rz - 0.026 * Math.pow(v, 0.45);
-        const ly = 0.064 - v * this.length;
+        const lz = Math.cos(a) * rz + 0.016 - 0.004 * v;
+        const ly = 0.094 - v * this.length;
         const idx = r * this.segs + s;
         this.restLocal[idx * 3 + 0] = lx;
         this.restLocal[idx * 3 + 1] = ly;
         this.restLocal[idx * 3 + 2] = lz;
-        if (r === 0) this.pinned[idx] = 1;
+        if (r <= 1) this.pinned[idx] = 1;
         this.uvs[idx * 2 + 0] = u * 2.0;
         this.uvs[idx * 2 + 1] = v;
 
@@ -397,6 +402,9 @@ class ClothSkirtSim {
     mat.sheen.intensity = 0.38;
     mat.sheen.color = new Color3(0.68, 0.28, 0.34);
     mat.sheen.roughness = 0.65;
+    if (options.uniformState) {
+      new NilaSkinBiomechPlugin(mat, options.uniformState, true);
+    }
     this.mesh.material = mat;
     this.mesh.receiveShadows = true;
     this.mesh.isPickable = false;
@@ -496,16 +504,16 @@ class ClothSkirtSim {
         continue;
       }
 
-      const vx = (this.curr[i3] - this.prev[i3]) * 0.935;
-      const vy = (this.curr[i3 + 1] - this.prev[i3 + 1]) * 0.935;
-      const vz = (this.curr[i3 + 2] - this.prev[i3 + 2]) * 0.935;
+      const vx = (this.curr[i3] - this.prev[i3]) * 0.91;
+      const vy = (this.curr[i3 + 1] - this.prev[i3 + 1]) * 0.91;
+      const vz = (this.curr[i3 + 2] - this.prev[i3 + 2]) * 0.91;
       this.prev[i3] = this.curr[i3];
       this.prev[i3 + 1] = this.curr[i3 + 1];
       this.prev[i3 + 2] = this.curr[i3 + 2];
 
-      const spring = 12.0 * safeDt * safeDt;
+      const spring = 38.0 * safeDt * safeDt;
       this.curr[i3] += vx + windX * safeDt * safeDt + (wx - this.curr[i3]) * spring;
-      this.curr[i3 + 1] += vy - 6.8 * safeDt * safeDt + (wy - this.curr[i3 + 1]) * (spring * 1.45);
+      this.curr[i3 + 1] += vy - 2.2 * safeDt * safeDt + (wy - this.curr[i3 + 1]) * (spring * 1.55);
       this.curr[i3 + 2] += vz + (wz - this.curr[i3 + 2]) * spring;
     }
 
@@ -516,7 +524,7 @@ class ClothSkirtSim {
       const dxGoal = this.grabTarget.x - gx0;
       const dyGoal = this.grabTarget.y - gy0;
       const dzGoal = this.grabTarget.z - gz0;
-      for (let i = this.segs; i < n; i++) {
+      for (let i = this.segs * 2; i < n; i++) {
         const d = Math.hypot(this.curr[i * 3] - gx0, this.curr[i * 3 + 1] - gy0, this.curr[i * 3 + 2] - gz0);
         if (d < 0.14) {
           const w = Math.exp(-((d / 0.08) ** 2)) * 0.65;
@@ -527,7 +535,7 @@ class ClothSkirtSim {
       }
     }
 
-    for (let iter = 0; iter < 2; iter++) {
+    for (let iter = 0; iter < 3; iter++) {
       for (let r = 0; r < this.rings - 1; r++) {
         const restStep = this.length / (this.rings - 1);
         for (let s = 0; s < this.segs; s++) {
@@ -538,7 +546,7 @@ class ClothSkirtSim {
           const dz = this.curr[iB + 2] - this.curr[iA + 2];
           const d = Math.hypot(dx, dy, dz) || 1e-5;
           const diff = (d - restStep) / d;
-          if (r === 0) {
+          if (r <= 1) {
             this.curr[iB] -= dx * diff;
             this.curr[iB + 1] -= dy * diff;
             this.curr[iB + 2] -= dz * diff;
@@ -554,8 +562,32 @@ class ClothSkirtSim {
         }
       }
 
+      // Circumferential ring constraint preserves pleats and prevents radial shelf bunching
+      for (let r = 2; r < this.rings; r++) {
+        for (let s = 0; s < this.segs; s++) {
+          const sNext = (s + 1) % this.segs;
+          const iA = (r * this.segs + s) * 3;
+          const iB = (r * this.segs + sNext) * 3;
+          const rdx = (this.restLocal[iB] - this.restLocal[iA]) * hScale;
+          const rdy = this.restLocal[iB + 1] - this.restLocal[iA + 1];
+          const rdz = (this.restLocal[iB + 2] - this.restLocal[iA + 2]) * hScale;
+          const restArc = Math.hypot(rdx, rdy, rdz) || 0.015;
+          const dx = this.curr[iB] - this.curr[iA];
+          const dy = this.curr[iB + 1] - this.curr[iA + 1];
+          const dz = this.curr[iB + 2] - this.curr[iA + 2];
+          const d = Math.hypot(dx, dy, dz) || 1e-5;
+          const half = ((d - restArc) / d) * 0.08;
+          this.curr[iA] += dx * half;
+          this.curr[iA + 1] += dy * half;
+          this.curr[iA + 2] += dz * half;
+          this.curr[iB] -= dx * half;
+          this.curr[iB + 1] -= dy * half;
+          this.curr[iB + 2] -= dz * half;
+        }
+      }
+
       if (colliders && colliders.length) {
-        for (let i = this.segs; i < n; i++) {
+        for (let i = this.segs * 4; i < n; i++) {
           const i3 = i * 3;
           let px = this.curr[i3];
           let py = this.curr[i3 + 1];
@@ -563,7 +595,7 @@ class ClothSkirtSim {
 
           for (let c = 0; c < colliders.length; c++) {
             const col = colliders[c];
-            if (col.name !== "pelvis" && col.name !== "gluteL" && col.name !== "gluteR" && col.name !== "thighL" && col.name !== "thighR") {
+            if (col.name !== "thighL" && col.name !== "thighR") {
               continue;
             }
             const abx = col.pB.x - col.pA.x;
@@ -720,7 +752,7 @@ export class BabylonWardrobeManager {
     }
 
     const hipsTn = biomech.tnByName.get("mixamorigHips");
-    this.skirtSim = hipsTn ? new ClothSkirtSim(scene, hipsTn, biomech) : null;
+    this.skirtSim = hipsTn ? new ClothSkirtSim(scene, hipsTn, biomech, { uniformState }) : null;
     if (this.skirtSim) this.skirtSim.setVisible(false);
 
     this.activeLook = "skinfit";

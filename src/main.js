@@ -137,6 +137,17 @@ async function bootStudio() {
           const cLbl = t.natupy.condition === "none" ? "Bare Gravity" : t.natupy.condition === "bra" ? "Lounge Bra" : t.natupy.condition === "bikini" ? "Light Support" : "Sports Hold";
           natuEl.textContent = `${cLbl} · ${t.natupy.maxAmpMm.toFixed(1)} mm · Lift ${t.natupy.liftVsNoneMm >= 0 ? "+" : ""}${t.natupy.liftVsNoneMm.toFixed(1)} mm`;
         }
+        const volEl = document.getElementById("touch-volume-cc");
+        if (volEl && typeof t.volumeCurrentCc === "number") {
+          volEl.textContent = `${t.volumeCurrentCc.toFixed(1)} / ${(t.volumeBaseCc || 534.2).toFixed(1)} cc`;
+        }
+        const dyEl = document.getElementById("touch-dy-readout");
+        if (dyEl && typeof t.nippleDyMm === "number") {
+          const nSign = t.nippleDyMm >= 0 ? "+" : "";
+          const uDy = Number(t.upperLobeDyMm || 0);
+          const uSign = uDy >= 0 ? "+" : "";
+          dyEl.textContent = `${nSign}${t.nippleDyMm.toFixed(1)} / ${uSign}${uDy.toFixed(1)} mm`;
+        }
         const nedoEl = document.getElementById("touch-nedo-readout");
         if (nedoEl && t.neckGap) {
           nedoEl.textContent = `Sides ${t.neckGap.sideMm.toFixed(2)} mm · Mid ${t.neckGap.midMm.toFixed(2)} mm`;
@@ -201,9 +212,13 @@ async function bootStudio() {
     if (skinMat?.clearCoat) setSliderVal("p-oil", "op-oil", skinMat.clearCoat.intensity);
     setSliderVal("p-elastic", "op-elastic", havok.softness ?? 1.0, (v) => `${v.toFixed(2)}x`);
     setSliderVal("p-jiggle-damp", "op-jiggle-damp", havok.jiggleDamping ?? 0.85);
+    setSliderVal("p-laxity", "op-laxity", havok.ligamentLaxity ?? 0.42);
+    setSliderVal("p-support", "op-support", havok.garmentSupport ?? 0.55);
+    setSliderVal("p-gather", "op-gather", havok.cleavageGathering ?? 0.45);
 
     document.querySelectorAll("[data-pose]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-pose") === biomech.pose));
     document.querySelectorAll("[data-exp]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-exp") === biomech.expression));
+    document.querySelectorAll("[data-gravity]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-gravity") === (havok.gravityMode || "stand")));
     document.querySelectorAll("[data-look]").forEach((c) => c.classList.toggle("is-active", c.getAttribute("data-look") === wardrobe.activeLook));
     document.querySelectorAll("[data-swatch]").forEach((s) => s.classList.toggle("is-active", s.getAttribute("data-swatch") === wardrobe.activeSwatch));
     document.querySelectorAll("[data-print]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-print") === wardrobe.activePrint));
@@ -283,6 +298,7 @@ async function bootStudio() {
     tissue: "Tissue & Fat",
     touch: "Touch Heat",
     thermal: "Thermal",
+    grid: "Stretch Grid",
   };
   document.querySelectorAll("[data-viz]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -332,10 +348,23 @@ async function bootStudio() {
   });
 
   // Boutique Looks & Swatches
+  const LOOK_SUPPORT_PRESETS = {
+    skinfit: 0.72,
+    bralette_shorts: 0.56,
+    crop_skirt: 0.42,
+    bra_leggings: 0.65,
+    silk_trousers: 0.48,
+    overshirt: 0.52,
+    bare: 0.0,
+  };
   document.querySelectorAll("[data-look]").forEach((card) => {
     card.addEventListener("click", () => {
       const look = card.getAttribute("data-look");
       wardrobe.setLook(look);
+      if (look && typeof LOOK_SUPPORT_PRESETS[look] === "number") {
+        havok.setGarmentSupport?.(LOOK_SUPPORT_PRESETS[look]);
+        setSliderVal("p-support", "op-support", LOOK_SUPPORT_PRESETS[look]);
+      }
       document.querySelectorAll("[data-look]").forEach((c) => c.classList.toggle("is-active", c === card));
     });
   });
@@ -478,6 +507,95 @@ async function bootStudio() {
   bindRange("p-jiggle-damp", "op-jiggle-damp", (v) => { havok.setJiggleDamping(v); }, (v) => v.toFixed(2));
   bindRange("p-touch-radius", "op-touch-radius", (v) => { havok.setTouchRadius(v); }, (v) => `${v.toFixed(2)} m`);
   bindRange("p-strain-gain", "op-strain-gain", (v) => { studio.uniformState.setStrainGain(v); }, (v) => `${v.toFixed(2)}x`);
+  bindRange("p-laxity", "op-laxity", (v) => { havok.setLigamentLaxity?.(v); });
+  bindRange("p-support", "op-support", (v) => { havok.setGarmentSupport?.(v); });
+  bindRange("p-gather", "op-gather", (v) => { havok.setCleavageGathering?.(v); });
+
+  // Gravity Orientation Presets (Stand / Supine / Prone / 0G)
+  document.querySelectorAll("[data-gravity]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const gMode = btn.getAttribute("data-gravity");
+      havok.setGravityMode?.(gMode);
+      document.querySelectorAll("[data-gravity]").forEach((b) => b.classList.toggle("is-active", b === btn));
+    });
+  });
+
+  // 2D Drag-to-Shake Pad
+  const shakePad = document.getElementById("shake-pad");
+  const shakeDot = document.getElementById("shake-pad-dot");
+  if (shakePad && shakeDot) {
+    let draggingPad = false;
+    let lastX = 0;
+    let lastY = 0;
+    const resetDot = () => {
+      draggingPad = false;
+      shakeDot.style.transform = "translate(0px, 0px)";
+    };
+    shakePad.addEventListener("pointerdown", (e) => {
+      draggingPad = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      shakePad.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+    });
+    shakePad.addEventListener("pointermove", (e) => {
+      if (!draggingPad) return;
+      const rect = shakePad.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = rect.width * 0.36;
+      let ox = e.clientX - cx;
+      let oy = e.clientY - cy;
+      const mag = Math.hypot(ox, oy);
+      if (mag > maxR) {
+        ox = (ox / mag) * maxR;
+        oy = (oy / mag) * maxR;
+      }
+      shakeDot.style.transform = `translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px)`;
+      const dvx = e.clientX - lastX;
+      const dvy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      havok.applyMotionAcceleration?.(dvx * 0.65, -dvy * 0.65, (ox / maxR) * 4.5);
+    });
+    shakePad.addEventListener("pointerup", resetDot);
+    shakePad.addEventListener("pointercancel", resetDot);
+  }
+
+  // Mobile DeviceMotion Accelerometer Bridge (Android WebView & Mobile Browsers)
+  const btnAccel = document.getElementById("btn-accel-toggle");
+  if (btnAccel) {
+    let accelOn = false;
+    let lastMotionTs = 0;
+    const onDeviceMotion = (ev) => {
+      const now = performance.now();
+      if (now - lastMotionTs < 24) return;
+      lastMotionTs = now;
+      const a = ev.acceleration || ev.accelerationIncludingGravity;
+      if (!a) return;
+      const gx = Number.isFinite(a.x) ? a.x : 0;
+      const gy = Number.isFinite(a.y) ? a.y : 0;
+      const gz = Number.isFinite(a.z) ? a.z : 0;
+      const scale = ev.acceleration ? 1.45 : 0.35;
+      havok.applyMotionAcceleration?.(gx * scale, gy * scale, gz * scale);
+    };
+    btnAccel.addEventListener("click", async () => {
+      if (!accelOn && typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+        try {
+          const res = await DeviceMotionEvent.requestPermission();
+          if (res !== "granted") return;
+        } catch {
+          return;
+        }
+      }
+      accelOn = !accelOn;
+      if (accelOn) window.addEventListener("devicemotion", onDeviceMotion, { passive: true });
+      else window.removeEventListener("devicemotion", onDeviceMotion);
+      btnAccel.setAttribute("aria-pressed", accelOn ? "true" : "false");
+      btnAccel.classList.toggle("is-active", accelOn);
+      btnAccel.textContent = accelOn ? "Mobile Sensor: On" : "Mobile Sensor: Off";
+    });
+  }
 
   // Textile Weave / Print Modes
   document.querySelectorAll("[data-print]").forEach((btn) => {
@@ -537,6 +655,10 @@ async function bootStudio() {
     wardrobe.setPrintMode("ribbed");
     wardrobe.setLook("skinfit");
     havok.setGestureMode("pull");
+    havok.setLigamentLaxity?.(0.42);
+    havok.setGarmentSupport?.(0.55);
+    havok.setCleavageGathering?.(0.45);
+    havok.setGravityMode?.("stand");
     studio.setLookMode("studio");
     studio.setBackdropMode("atelier");
     studio.setOilGlow(false);

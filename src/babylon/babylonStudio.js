@@ -4,6 +4,7 @@ import {
   Color3,
   Color4,
   Constants,
+  CubeMapToSphericalPolynomialTools,
   DefaultRenderingPipeline,
   DirectionalLight,
   Engine,
@@ -33,9 +34,9 @@ import { BabylonWardrobeManager } from "./babylonWardrobe.js";
 import { NatuPyDualSolver } from "./natupySolver.js";
 
 const CAMERA_PRESETS = {
-  front: { alpha: Math.PI * 0.5, beta: 1.42, radius: 2.88, target: [0, 0.85, 0] },
-  side: { alpha: 0.14, beta: 1.44, radius: 2.72, target: [0, 0.85, 0] },
-  back: { alpha: -Math.PI * 0.5, beta: 1.42, radius: 2.72, target: [0, 0.85, 0] },
+  front: { alpha: Math.PI * 0.5, beta: 1.44, radius: 3.14, target: [0, 1.01, 0] },
+  side: { alpha: 0.14, beta: 1.44, radius: 2.94, target: [0, 0.99, 0] },
+  back: { alpha: -Math.PI * 0.5, beta: 1.44, radius: 2.94, target: [0, 0.99, 0] },
   face: { alpha: Math.PI * 0.5 + 0.08, beta: 1.46, radius: 0.60, target: [0, 1.52, 0.03] },
   hips: { alpha: 0.42, beta: 1.49, radius: 1.24, target: [0, 0.83, 0] },
 };
@@ -123,6 +124,29 @@ function createStudioEnvironmentCube(scene) {
   );
   cube.name = "LocalStudioSoftboxIBL";
   cube.gammaSpace = false;
+  // Precompute irradiance SH directly from CPU face buffers so WebGPU PBR shaders never block on GPU cubemap readPixels
+  try {
+    const sp = CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial({
+      size,
+      right: faces[0],
+      left: faces[1],
+      up: faces[2],
+      down: faces[3],
+      front: faces[4],
+      back: faces[5],
+      format: Constants.TEXTUREFORMAT_RGBA,
+      type: Constants.TEXTURETYPE_UNSIGNED_BYTE,
+      gammaSpace: false,
+    });
+    if (sp) {
+      cube.sphericalPolynomial = sp;
+      if (cube.getInternalTexture()) {
+        cube.getInternalTexture()._sphericalPolynomialComputed = true;
+      }
+    }
+  } catch (err) {
+    console.warn("[NilaStudio] CubeMap spherical polynomial precompute skipped:", err);
+  }
   return cube;
 }
 
@@ -135,17 +159,70 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
 
   let engine;
   let backendName = "WebGL2";
+  let colorBytesLimit = 128;
+  let isWebGpu = false;
+  let isSoftwareWebGpu = false;
+  const triggerWebglFallbackOnce = (reason) => {
+    try {
+      if (typeof window === "undefined" || qs?.get("renderer")) return;
+      if (window.sessionStorage?.getItem("nila_wgpu_fallback_once") === "1") return;
+      window.sessionStorage?.setItem("nila_wgpu_fallback_once", "1");
+      console.warn(`[NilaStudio] Switching to WebGL2 (${reason})...`);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("renderer", "webgl");
+      window.location.replace(nextUrl.toString());
+    } catch {
+      // ignore fallback navigation errors
+    }
+  };
+
   if (!forceWebgl) {
     try {
       const webgpuOk = await WebGPUEngine.IsSupportedAsync;
-      if (webgpuOk) {
+      const probeAdapter = webgpuOk ? await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }) : null;
+      if (probeAdapter) {
+        const adapterInfoStr = [
+          probeAdapter?.info?.vendor,
+          probeAdapter?.info?.architecture,
+          probeAdapter?.info?.description,
+          probeAdapter?.info?.device,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        isSoftwareWebGpu =
+          Boolean(probeAdapter?.isFallbackAdapter) ||
+          /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(adapterInfoStr);
+        const adapterColorBytes = Number(probeAdapter?.limits?.maxColorAttachmentBytesPerSample || 32);
+        const requestedColorBytes = adapterColorBytes > 32 ? Math.min(128, adapterColorBytes) : 32;
         engine = new WebGPUEngine(canvas, {
           antialias: true,
           powerPreference: "high-performance",
           adaptToDeviceRatio: true,
+          deviceDescriptor:
+            requestedColorBytes > 32
+              ? { requiredLimits: { maxColorAttachmentBytesPerSample: requestedColorBytes } }
+              : undefined,
         });
         await engine.initAsync();
-        backendName = "WebGPU (WGSL)";
+        colorBytesLimit = Number(engine._deviceLimits?.maxColorAttachmentBytesPerSample || requestedColorBytes);
+        isWebGpu = true;
+        backendName = isSoftwareWebGpu ? `WebGPU (${adapterInfoStr.slice(0, 32) || "Software"})` : "WebGPU (WGSL)";
+        try {
+          let earlyErrors = 0;
+          engine._device?.addEventListener?.("uncapturederror", () => {
+            earlyErrors++;
+            if (earlyErrors >= 2 && (engine._frameId || 0) < 15) {
+              triggerWebglFallbackOnce("WebGPU validation error");
+            }
+          });
+          engine._device?.lost?.then((info) => {
+            if (!engine?._isDisposed && info?.reason !== "destroyed" && !isSoftwareWebGpu) {
+              triggerWebglFallbackOnce(`WebGPU device lost: ${info?.message || info?.reason || "unknown"}`);
+            }
+          });
+        } catch {
+          // ignore listener attachment failures
+        }
       }
     } catch (err) {
       console.warn("[NilaStudio] WebGPU init failed, falling back to WebGL2:", err);
@@ -155,6 +232,8 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
         // ignore dispose error
       }
       engine = null;
+      isWebGpu = false;
+      isSoftwareWebGpu = false;
     }
   }
 
@@ -167,10 +246,14 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     });
     const glRenderer = engine.getGlInfo?.().renderer || "Hardware";
     backendName = `WebGL2 (${glRenderer.slice(0, 38)})`;
+    colorBytesLimit = 128;
+    isWebGpu = false;
+    isSoftwareWebGpu = false;
   }
 
-  const isSoftwareGpu = /SwiftShader|llvmpipe|Software/i.test(backendName);
+  const isSoftwareGpu = isSoftwareWebGpu || /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(backendName);
   const enableHighEffects = forcePrePass || !isSoftwareGpu;
+  const allowMultiMrtPrePass = enableHighEffects && (!isWebGpu || colorBytesLimit >= 48);
   const scene = new Scene(engine);
   scene.useRightHandedSystem = true;
   // Sculpted Atelier charcoal studio backdrop for maximum skin SSS luminosity, hair rim halo & editorial depth
@@ -268,21 +351,23 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     } catch {
       // Ignore pipeline init failure on restricted drivers
     }
-    try {
-      const ssao = new SSAO2RenderingPipeline(
-        "StudioSSAO2",
-        scene,
-        { ssaoRatio: 0.5, blurRatio: 0.5 },
-        [camera],
-        false
-      );
-      ssao.radius = 0.22;
-      ssao.totalStrength = 0.48;
-      ssao.expensiveBlur = true;
-      ssao.samples = 16;
-      ssao.maxZ = 8;
-    } catch {
-      // Ignore SSAO2 failure if hardware WebGL2 float targets are unavailable
+    if (allowMultiMrtPrePass) {
+      try {
+        const ssao = new SSAO2RenderingPipeline(
+          "StudioSSAO2",
+          scene,
+          { ssaoRatio: 0.5, blurRatio: 0.5 },
+          [camera],
+          false
+        );
+        ssao.radius = 0.22;
+        ssao.totalStrength = 0.48;
+        ssao.expensiveBlur = true;
+        ssao.samples = 16;
+        ssao.maxZ = 8;
+      } catch {
+        // Ignore SSAO2 failure if hardware float targets are unavailable
+      }
     }
   }
 
@@ -327,7 +412,7 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
 
   onProgress?.(82, "Activating Babylon PBR SubSurface, Pore DetailMap & Biomech Shader...");
   const uniformState = createBiomechUniformState();
-  const matInfo = configureNilaMaterials(scene, result.meshes, uniformState, enableHighEffects);
+  const matInfo = configureNilaMaterials(scene, result.meshes, uniformState, allowMultiMrtPrePass);
   const bodyMesh = result.meshes.find(
     (m) => m.morphTargetManager && m.morphTargetManager.numTargets >= 60 && m.name.toLowerCase().includes("fitted")
   ) || result.meshes.find((m) => m.morphTargetManager && m.morphTargetManager.numTargets >= 60);
@@ -547,6 +632,11 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
         lookMode: uniformState.lookMode,
         morphCount: bodyMesh?.morphTargetManager?.numTargets || 0,
         natupy: phys.natupy,
+        volumeBaseCc: phys.volumeBaseCc,
+        volumeCurrentCc: phys.volumeCurrentCc,
+        nippleDyMm: phys.nippleDyMm,
+        upperLobeDyMm: phys.upperLobeDyMm,
+        gravityMode: phys.gravityMode,
         neckGap: phys.neckGap || wardrobe.neckGapTelemetry,
       });
     }

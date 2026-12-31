@@ -68,6 +68,7 @@
               <button class="seg-btn" type="button" data-viz="tissue" aria-pressed="false">Tissue &amp; Fat</button>
               <button class="seg-btn" type="button" data-viz="touch" aria-pressed="false">Touch Heat</button>
               <button class="seg-btn" type="button" data-viz="thermal" aria-pressed="false">Thermal</button>
+              <button class="seg-btn" type="button" data-viz="grid" aria-pressed="false">Stretch Grid</button>
               <button id="btn-mesh-wire" class="seg-btn" type="button" aria-pressed="false">Mesh</button>
             </div>
 
@@ -508,11 +509,23 @@
                   <div class="slider-label-row"><label for="p-strain-gain">Stress Isoline Contrast</label><output id="op-strain-gain">1.25x</output></div>
                   <input id="p-strain-gain" type="range" min="0.40" max="2.60" step="0.05" value="1.25" />
                 </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-laxity">Ligament Laxity</label><output id="op-laxity">0.42</output></div>
+                  <input id="p-laxity" type="range" min="0.00" max="1.00" step="0.02" value="0.42" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-support">Garment Support Lift</label><output id="op-support">0.55</output></div>
+                  <input id="p-support" type="range" min="0.00" max="1.00" step="0.02" value="0.55" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="p-gather">Cleavage Gathering</label><output id="op-gather">0.45</output></div>
+                  <input id="p-gather" type="range" min="0.00" max="1.00" step="0.02" value="0.45" />
+                </div>
               </div>
 
               <div class="section-block">
                 <div class="section-head">
-                  <h2>Touch Gestures &amp; Body Impulses</h2>
+                  <h2>Touch Gestures &amp; Gravity Impulses</h2>
                   <span class="section-note" id="touch-boinks-badge">0 Boinks · 2.08 Hz</span>
                 </div>
                 <div class="chip-grid" role="group" aria-label="Touch Gesture Tool">
@@ -522,10 +535,25 @@
                   <button type="button" class="chip-btn" data-gesture="pinch">Pinch Lift</button>
                   <button type="button" class="chip-btn" data-gesture="slap">Slap Impact</button>
                 </div>
+                <div class="chip-grid" role="group" aria-label="Gravity Vector Orientation" style="margin-block-start: 8px;">
+                  <button type="button" class="chip-btn is-active" data-gravity="stand">Stand (1G)</button>
+                  <button type="button" class="chip-btn" data-gravity="supine">Supine</button>
+                  <button type="button" class="chip-btn" data-gravity="prone">Prone</button>
+                  <button type="button" class="chip-btn" data-gravity="zeroG">0G Float</button>
+                </div>
                 <div class="chip-grid" style="margin-block-start: 8px;">
-                  <button id="btn-hop-impulse" type="button" class="btn btn-secondary">Hop Bounce</button>
-                  <button id="btn-shake-impulse" type="button" class="btn btn-secondary">Shake Jiggle</button>
+                  <button id="btn-hop-impulse" type="button" class="btn btn-secondary">Landing Impulse</button>
+                  <button id="btn-shake-impulse" type="button" class="btn btn-secondary">Lateral Impulse</button>
                   <button id="btn-oil-glow" type="button" class="btn btn-secondary" aria-pressed="false">Oil / Sweat Glow</button>
+                </div>
+                <div class="shake-pad-wrap" style="margin-block-start: 10px;">
+                  <div id="shake-pad" class="shake-pad" role="slider" aria-label="2D Drag-to-Shake Force Pad" tabindex="0">
+                    <div id="shake-pad-dot" class="shake-pad-dot"></div>
+                  </div>
+                  <div class="shake-pad-meta">
+                    <span><strong>Drag to Shake Pad</strong> — continuous 2D acceleration into FEM solver</span>
+                    <button id="btn-accel-toggle" class="chip-btn" type="button" aria-pressed="false">Mobile Sensor: Off</button>
+                  </div>
                 </div>
               </div>
 
@@ -538,6 +566,8 @@
                   <div class="touch-zone-row"><span>Zone</span><strong id="touch-zone-name">Ready (Bust / Glute / Thigh / Cheek)</strong></div>
                   <div class="touch-zone-row"><span>Softness Compliance</span><strong id="touch-zone-comp">--</strong></div>
                   <div class="touch-zone-row"><span>Resonant Bounce</span><strong id="touch-bounce-hz">2.08 Hz · 0 Boinks</strong></div>
+                  <div class="touch-zone-row"><span>Volume Conserved</span><strong id="touch-volume-cc">534.2 / 534.2 cc</strong></div>
+                  <div class="touch-zone-row"><span>Nipple / Upper dY</span><strong id="touch-dy-readout">0.0 / 0.0 mm</strong></div>
                   <div class="touch-zone-row"><span>NatuPy 5-DoF FEM</span><strong id="touch-natupy-readout">Sports Hold · 0.0 mm</strong></div>
                   <div class="touch-zone-row"><span>NeDO Neckline Gap</span><strong id="touch-nedo-readout">Sides 2.36 mm · Mid 16.17 mm</strong></div>
                   <div class="touch-zone-row"><span>Active Look Mode</span><strong id="touch-look-name">Studio PBR</strong></div>

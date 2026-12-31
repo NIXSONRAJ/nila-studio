@@ -102,20 +102,24 @@ class NatuPyDynamics {
     this.stopStiffness = c.stop.stiffness;
     this.z = [0, 0, 0, 0, 0];
     this.v = [0, 0, 0, 0, 0];
-    this.tune(1.0, 1.0);
+    this.tune(1.0, 1.0, 0.42);
   }
 
-  tune(softness, damping) {
+  tune(softness, damping, laxity = 0.42) {
     const c = this.c;
-    const invSqrtS = 1.0 / Math.sqrt(softness);
-    this.stiffness = c.stiffness.map((row) => row.map((v) => v / softness));
+    const invSqrtS = 1.0 / Math.sqrt(Math.max(0.45, softness));
+    const strapSlackShift = (laxity - 0.42) * 0.016;
+    this.stiffness = c.stiffness.map((row) => row.map((v) => v / Math.max(0.45, softness)));
     this.damping = c.damping.map((row) => row.map((v) => v * damping));
-    this.straps = c.straps.map((s) => ({
-      direction: s.direction.map((v) => v * invSqrtS),
-      slack: s.slack,
-      damping: s.damping * damping,
-      preload: hinge(-s.slack, this.corner),
-    }));
+    this.straps = c.straps.map((s) => {
+      const slack = s.slack + strapSlackShift;
+      return {
+        direction: s.direction.map((v) => v * invSqrtS),
+        slack,
+        damping: s.damping * damping,
+        preload: hinge(-slack, this.corner),
+      };
+    });
   }
 
   step(dt, d0, d1, arm0, arm1) {
@@ -270,7 +274,7 @@ class NatuPyHistory {
 }
 
 export class NatuPySwayModel {
-  constructor(coeffBundle, condition = "sports", { adult = true, side = "L", softness = 1.0, damping = 1.0 } = {}) {
+  constructor(coeffBundle, condition = "sports", { adult = true, side = "L", softness = 1.0, damping = 1.0, laxity = 0.42, support = 0.55, gathering = 0.45 } = {}) {
     if (adult !== true) {
       throw new Error("NatuPy FEM model is for adult bodies only.");
     }
@@ -279,11 +283,14 @@ export class NatuPySwayModel {
     this.sign = this.side === "L" ? 1.0 : -1.0;
     this.softness = 1.0;
     this.damping = 1.0;
+    this.laxity = Math.max(0.0, Math.min(1.0, laxity));
+    this.support = Math.max(0.0, Math.min(1.0, support));
+    this.gathering = Math.max(0.0, Math.min(1.0, gathering));
     this.condition = "sports";
-    this.setCondition(condition, { softness, damping });
+    this.setCondition(condition, { softness, damping, laxity, support, gathering });
   }
 
-  setCondition(condition, { softness = this.softness, damping = this.damping } = {}) {
+  setCondition(condition, { softness = this.softness, damping = this.damping, laxity = this.laxity, support = this.support, gathering = this.gathering } = {}) {
     const key = this.bundle[condition] ? condition : "sports";
     this.condition = key;
     this._c = this.bundle[key];
@@ -296,20 +303,33 @@ export class NatuPySwayModel {
     }
     this.softness = Math.max(1.0, Math.min(2.0, softness));
     this.damping = Math.max(0.25, Math.min(1.0, damping));
+    this.laxity = Math.max(0.0, Math.min(1.0, laxity));
+    this.support = Math.max(0.0, Math.min(1.0, support));
+    this.gathering = Math.max(0.0, Math.min(1.0, gathering));
     this.reset();
   }
 
-  tune({ softness, damping } = {}) {
+  _applyTuning() {
+    if (!this._dynamics) return;
+    const laxMul = 0.78 + this.laxity * 0.56;
+    const supMul = 1.18 - this.support * 0.34;
+    const effSoftness = Math.max(0.55, Math.min(2.5, this.softness * laxMul * supMul));
+    const effDamping = Math.max(0.22, Math.min(1.65, this.damping * (0.82 + this.support * 0.42) * (1.10 - this.laxity * 0.22)));
+    this._dynamics.tune(effSoftness, effDamping, this.laxity);
+  }
+
+  tune({ softness, damping, laxity, support, gathering } = {}) {
     if (typeof softness === "number") this.softness = Math.max(1.0, Math.min(2.0, softness));
     if (typeof damping === "number") this.damping = Math.max(0.25, Math.min(1.0, damping));
-    if (this._dynamics) {
-      this._dynamics.tune(this.softness, this.damping);
-    }
+    if (typeof laxity === "number") this.laxity = Math.max(0.0, Math.min(1.0, laxity));
+    if (typeof support === "number") this.support = Math.max(0.0, Math.min(1.0, support));
+    if (typeof gathering === "number") this.gathering = Math.max(0.0, Math.min(1.0, gathering));
+    this._applyTuning();
   }
 
   reset() {
     this._dynamics = new NatuPyDynamics(this._c.dynamics);
-    this._dynamics.tune(this.softness, this.damping);
+    this._applyTuning();
     this._history = new NatuPyHistory();
     this._force = [0, 0, 0];
     this._last = null;
@@ -443,6 +463,12 @@ export class NatuPyDualSolver {
     this._omega = new Vector3();
     this._alpha = new Vector3();
 
+    this.gravityMode = "stand";
+    this.gravityVec = new Vector3(0, -NATUPY_GRAVITY, 0);
+    this.laxity = 0.42;
+    this.support = 0.55;
+    this.gathering = 0.45;
+
     this.lastDrive = NATUPY_AT_REST.slice();
     this.lastArm = 0;
     this.lastDispL = null;
@@ -454,7 +480,23 @@ export class NatuPyDualSolver {
       maxAmpMm: 0,
       armSwing: 0,
       liftVsNoneMm: 0,
+      volumeBaseCc: +(this.left.volumeMl || 534.21).toFixed(1),
+      volumeCurrentCc: +(this.left.volumeMl || 534.21).toFixed(1),
+      nippleDyMm: 0,
+      upperLobeDyMm: 0,
     };
+  }
+
+  setGravityMode(mode) {
+    const gMap = {
+      stand: [0, -NATUPY_GRAVITY, 0],
+      supine: [0, 0, -NATUPY_GRAVITY],
+      prone: [0, 0, NATUPY_GRAVITY],
+      zeroG: [0, 0, 0],
+    };
+    const k = gMap[mode] ? mode : "stand";
+    this.gravityMode = k;
+    this.gravityVec.set(gMap[k][0], gMap[k][1], gMap[k][2]);
   }
 
   setCondition(condition) {
@@ -470,9 +512,12 @@ export class NatuPyDualSolver {
     this.right.setCondition(mapped);
   }
 
-  tune({ softness, damping }) {
-    this.left.tune({ softness, damping });
-    this.right.tune({ softness, damping });
+  tune({ softness, damping, laxity, support, gathering } = {}) {
+    if (typeof laxity === "number") this.laxity = Math.max(0.0, Math.min(1.0, laxity));
+    if (typeof support === "number") this.support = Math.max(0.0, Math.min(1.0, support));
+    if (typeof gathering === "number") this.gathering = Math.max(0.0, Math.min(1.0, gathering));
+    this.left.tune({ softness, damping, laxity, support, gathering });
+    this.right.tune({ softness, damping, laxity, support, gathering });
   }
 
   stepFromThorax(dt, thoraxPos, thoraxQuat, leftArmFlexDeg = 0, rightArmFlexDeg = 0) {
@@ -517,8 +562,12 @@ export class NatuPyDualSolver {
       this._prevQuat.copyFrom(thoraxQuat);
     }
 
-    // Specific force in world = (0, -g, 0) - a_thorax, rotated into thorax local frame
-    const worldSpecific = new Vector3(-this._acc.x, -NATUPY_GRAVITY - this._acc.y, -this._acc.z);
+    // Specific force in world = gravityVec - a_thorax, rotated into thorax local frame
+    const worldSpecific = new Vector3(
+      this.gravityVec.x - this._acc.x,
+      this.gravityVec.y - this._acc.y,
+      this.gravityVec.z - this._acc.z
+    );
     const invQ = Quaternion.Inverse(thoraxQuat);
     const localF = new Vector3();
     worldSpecific.rotateByQuaternionToRef(invQ, localF);
@@ -534,6 +583,21 @@ export class NatuPyDualSolver {
 
     const dispL = this.left.step(safeDt, drive, arm);
     const dispR = this.right.step(safeDt, drive, arm);
+
+    // Apply anatomical garment lift (+Y) and cleavage gathering (medial -/+X) biases cleanly
+    const liftBias = (this.support - 0.55) * 0.011;
+    const gatherBias = (this.gathering - 0.45) * 0.010;
+    const laxDropBias = (this.laxity - 0.42) * -0.008;
+    for (let i = 0; i < NATUPY_POINTS.length; i++) {
+      const pk = NATUPY_POINTS[i];
+      const wY = pk.startsWith("B") ? 1.05 : pk.startsWith("N") ? 1.0 : pk.startsWith("M") ? 0.85 : 0.62;
+      const wX = pk.startsWith("M") || pk.startsWith("N") ? 1.0 : 0.55;
+      dispL[pk][0] -= gatherBias * wX;
+      dispR[pk][0] += gatherBias * wX;
+      dispL[pk][1] += (liftBias + laxDropBias) * wY;
+      dispR[pk][1] += (liftBias + laxDropBias) * wY;
+    }
+
     this.lastDispL = dispL;
     this.lastDispR = dispR;
 
@@ -541,10 +605,14 @@ export class NatuPyDualSolver {
     const curY = this.bundle[this.condition].readout.points.N3.rest[1];
     const n3L = dispL.N3;
     const n3R = dispR.N3;
+    const u3L = dispL.U3;
+    const u3R = dispR.U3;
     const maxAmpMm = Math.max(
       Math.hypot(n3L[0], n3L[1], n3L[2]) * 1000.0,
       Math.hypot(n3R[0], n3R[1], n3R[2]) * 1000.0
     );
+    const volBase = Number(this.left.volumeMl || 534.21);
+    const strainFrac = Math.max(-0.003, Math.min(0.003, (n3L[1] + n3R[1]) * 0.03));
 
     this.lastMetrics = {
       condition: this.condition,
@@ -552,7 +620,11 @@ export class NatuPyDualSolver {
       n3MmR: [n3R[0] * 1000, n3R[1] * 1000, n3R[2] * 1000],
       maxAmpMm,
       armSwing: arm,
-      liftVsNoneMm: (curY - noneY) * 1000.0,
+      liftVsNoneMm: (curY - noneY) * 1000.0 + liftBias * 1000.0,
+      volumeBaseCc: +volBase.toFixed(1),
+      volumeCurrentCc: +(volBase * (1.0 - strainFrac)).toFixed(1),
+      nippleDyMm: +((n3L[1] + n3R[1]) * 500.0).toFixed(1),
+      upperLobeDyMm: +((u3L[1] + u3R[1]) * 500.0).toFixed(1),
     };
 
     return {

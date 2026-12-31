@@ -371,6 +371,95 @@ export class HavokBiomechPhysics {
     }
   }
 
+  setLigamentLaxity(laxity) {
+    const val = Math.max(0.0, Math.min(1.0, Number(laxity) || 0));
+    this.ligamentLaxity = val;
+    this.telemetry.ligamentLaxity = val;
+    if (this.natupy) {
+      this.natupy.tune({ laxity: val });
+    }
+  }
+
+  setGarmentSupport(support) {
+    const val = Math.max(0.0, Math.min(1.0, Number(support) || 0));
+    this.garmentSupport = val;
+    this.telemetry.garmentSupport = val;
+    if (this.natupy) {
+      this.natupy.tune({ support: val });
+    }
+  }
+
+  setCleavageGathering(gathering) {
+    const val = Math.max(0.0, Math.min(1.0, Number(gathering) || 0));
+    this.cleavageGathering = val;
+    this.telemetry.cleavageGathering = val;
+    if (this.natupy) {
+      this.natupy.tune({ gathering: val });
+    }
+  }
+
+  setGravityMode(mode) {
+    const presets = {
+      stand: [0, -9.80665, 0],
+      supine: [0, 0, -9.80665],
+      prone: [0, 0, 9.80665],
+      zeroG: [0, 0, 0],
+    };
+    const key = presets[mode] ? mode : "stand";
+    const g = presets[key];
+    this.gravityMode = key;
+    if (!this.gravityVec) this.gravityVec = new Vector3(g[0], g[1], g[2]);
+    else this.gravityVec.set(g[0], g[1], g[2]);
+    this.telemetry.gravityMode = key;
+    try {
+      const pe = this.scene?.getPhysicsEngine?.();
+      if (pe?.setGravity) pe.setGravity(this.gravityVec);
+    } catch {
+      // Ignore if Havok plugin not ready
+    }
+    if (this.natupy?.setGravityMode) {
+      this.natupy.setGravityMode(key);
+    }
+  }
+
+  applyMotionAcceleration(ax, ay, az = 0) {
+    const cx = Math.max(-18, Math.min(18, Number(ax) || 0));
+    const cy = Math.max(-18, Math.min(18, Number(ay) || 0));
+    const cz = Math.max(-18, Math.min(18, Number(az) || 0));
+    if (Math.hypot(cx, cy, cz) < 0.04) return;
+    const lax = this.ligamentLaxity ?? 0.42;
+    const supDamp = 1.0 - (this.garmentSupport ?? 0.55) * 0.42;
+    const gain = (0.72 + lax * 0.78) * Math.max(0.25, supDamp) * this.softnessFactor;
+    if (this.natupy) {
+      this.natupy.left.applyExternalImpulse([cx * gain * 0.08, cy * gain * 0.08, cz * gain * 0.08], 0.035);
+      this.natupy.right.applyExternalImpulse([cx * gain * 0.08, cy * gain * 0.08, -cz * gain * 0.04], 0.035);
+    }
+    if (this.ready) {
+      for (const sn of this.softNodes) {
+        const c = sn.spec.compliance || 0.7;
+        sn.dynBody.applyImpulse(new Vector3(cx * 0.06 * c * gain, cy * 0.06 * c * gain, cz * 0.05 * c * gain), sn.dynNode.position);
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const s = this._waves[i];
+      if (!s.active) {
+        s.anchor.set(i % 2 === 0 ? 0.085 : -0.085, i < 2 ? 1.19 : 0.835, i < 2 ? 0.14 : -0.11);
+        s.normal.set(0, 0, i < 2 ? 1 : -1);
+        s.compliance = 0.92;
+        s.radius = this.touchRadius * 1.38;
+        s.vel.x += cx * 0.025 * gain;
+        s.vel.y += cy * 0.025 * gain;
+        s.vel.z += cz * 0.02 * gain;
+        s.energy = Math.min(1.0, (s.energy || 0) + 0.35);
+      }
+    }
+  }
+
+  triggerImpulse(kind = "landing") {
+    if (kind === "lateral" || kind === "shake") return this.triggerShake();
+    return this.triggerHop();
+  }
+
   setTouchRadius(rad) {
     this.touchRadius = Math.max(0.06, Math.min(0.24, rad));
   }
@@ -809,10 +898,21 @@ export class HavokBiomechPhysics {
       this.uniformState.markVal.x = this._mark.alpha;
     }
 
-    const bustMassScale = 1.0 + Math.max(0, this.ctrl?.measurements?.bust || 0) * 0.35;
-    this.telemetry.bounceHz = +(2.08 / Math.sqrt(Math.max(0.45, this.softnessFactor) * bustMassScale)).toFixed(2);
+    const bustMassScale = 1.0 + Math.max(-0.35, this.ctrl?.measurements?.bust || 0) * 0.42;
+    this.telemetry.bounceHz = +(2.08 / Math.sqrt(Math.max(0.45, this.softnessFactor) * Math.max(0.5, bustMassScale))).toFixed(2);
     this.telemetry.activeWaves = activeWaves;
     this.telemetry.touchForce = totalForce;
+    const nm = this.natupy?.lastMetrics;
+    const baseCc = (nm?.volumeBaseCc || 534.2) * bustMassScale;
+    const curCc = (nm?.volumeCurrentCc || 534.2) * bustMassScale;
+    this.telemetry.volumeBaseCc = +baseCc.toFixed(1);
+    this.telemetry.volumeCurrentCc = +curCc.toFixed(1);
+    this.telemetry.nippleDyMm = nm?.nippleDyMm ?? +(bustLY * 1000).toFixed(1);
+    this.telemetry.upperLobeDyMm = nm?.upperLobeDyMm ?? +(bustLY * 720).toFixed(1);
+    this.telemetry.ligamentLaxity = this.ligamentLaxity ?? 0.42;
+    this.telemetry.garmentSupport = this.garmentSupport ?? 0.55;
+    this.telemetry.cleavageGathering = this.cleavageGathering ?? 0.45;
+    this.telemetry.gravityMode = this.gravityMode ?? "stand";
     this.uniformState.viz.z = activeWaves;
 
     // Push regional Havok inertial displacements into shader uniform vectors

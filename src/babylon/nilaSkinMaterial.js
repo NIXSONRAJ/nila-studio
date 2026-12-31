@@ -503,7 +503,7 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
       vec3 hotCol = mix(vec3(0.85, 0.16, 0.72), vec3(1.0, 0.76, 0.18), smoothstep(0.35, 1.15, tHeat));
       vec3 col = mix(baseDark, hotCol, clamp(tHeat * 0.95, 0.0, 1.0)) + fresCyan;
       finalColor.rgb = col;
-    } else {
+    } else if (uNilaViz.x < 4.5) {
       // Mode 4: Thermal Perfusion & Adipose Heat
       float perf = clamp(0.18 + comp * 0.44 + uNilaFlex.x * 0.18 + stretch * 0.22 + tHeat * 0.45, 0.0, 1.25);
       vec3 t0 = vec3(0.08, 0.07, 0.28);
@@ -516,6 +516,20 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
           ? mix(t1, t2, smoothstep(0.38, 0.75, perf))
           : mix(t2, t3, smoothstep(0.75, 1.15, perf));
       finalColor.rgb = col * (0.72 + 0.28 * ndl) + vec3(0.20, 0.08, 0.22) * rim;
+    } else {
+      // Mode 5: UV Surface Stretch & Strain Grid (Tawawa diagnostic overlay)
+      float safeZ = abs(vNilaLocal.z) < 1e-4 ? (vNilaLocal.z + 1e-4) : vNilaLocal.z;
+      float phi = atan(vNilaLocal.x, safeZ) * 2.546479;
+      vec2 guv = vec2(phi, vNilaLocal.y * 14.0);
+      vec2 gf = fract(guv);
+      float cellSum = floor(guv.x) + floor(guv.y);
+      float checker = abs(cellSum - 2.0 * floor(cellSum * 0.5));
+      float wire = max(step(0.90, gf.x), step(0.90, gf.y));
+      float deform = clamp(abs(strain) * 1.65 + stretch * 0.75 + tHeat * 0.90, 0.0, 1.0);
+      vec3 restCol = mix(vec3(0.09, 0.28, 0.34), vec3(0.16, 0.54, 0.58), checker);
+      vec3 peakCol = mix(vec3(0.96, 0.62, 0.16), vec3(0.98, 0.20, 0.46), clamp(tHeat * 1.15, 0.0, 1.0));
+      vec3 col = mix(mix(restCol, peakCol, deform), vec3(0.92, 0.98, 1.0), wire * (0.48 + 0.45 * deform));
+      finalColor.rgb = col * ndl + vec3(0.10, 0.18, 0.24) * rim;
     }
   } else if (uNilaOptics.x < 0.5) {
     #ifdef NORMAL
@@ -701,7 +715,7 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
       let hotCol = mix(vec3f(0.85, 0.16, 0.72), vec3f(1.0, 0.76, 0.18), smoothstep(0.35, 1.15, tHeat));
       let col = mix(baseDark, hotCol, clamp(tHeat * 0.95, 0.0, 1.0)) + fresCyan;
       finalColor = vec4f(col, finalColor.a);
-    } else {
+    } else if (uniforms.uNilaViz.x < 4.5) {
       let perf: f32 = clamp(0.18 + comp * 0.44 + uniforms.uNilaFlex.x * 0.18 + stretch * 0.22 + tHeat * 0.45, 0.0, 1.25);
       let t0 = vec3f(0.08, 0.07, 0.28);
       let t1 = vec3f(0.54, 0.09, 0.48);
@@ -714,6 +728,19 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
         col = mix(t1, t2, smoothstep(0.38, 0.75, perf));
       }
       finalColor = vec4f(col * (0.72 + 0.28 * ndl) + vec3f(0.20, 0.08, 0.22) * rim, finalColor.a);
+    } else {
+      let safeZ: f32 = fragmentInputs.vNilaLocal.z + select(0.0, 1e-4, abs(fragmentInputs.vNilaLocal.z) < 1e-4);
+      let phi: f32 = atan2(fragmentInputs.vNilaLocal.x, safeZ) * 2.546479;
+      let guv: vec2f = vec2f(phi, fragmentInputs.vNilaLocal.y * 14.0);
+      let gf: vec2f = fract(guv);
+      let cellSum: f32 = floor(guv.x) + floor(guv.y);
+      let checker: f32 = abs(cellSum - 2.0 * floor(cellSum * 0.5));
+      let wire: f32 = max(step(0.90, gf.x), step(0.90, gf.y));
+      let deform: f32 = clamp(abs(strain) * 1.65 + stretch * 0.75 + tHeat * 0.90, 0.0, 1.0);
+      let restCol: vec3f = mix(vec3f(0.09, 0.28, 0.34), vec3f(0.16, 0.54, 0.58), checker);
+      let peakCol: vec3f = mix(vec3f(0.96, 0.62, 0.16), vec3f(0.98, 0.20, 0.46), clamp(tHeat * 1.15, 0.0, 1.0));
+      let col: vec3f = mix(mix(restCol, peakCol, deform), vec3f(0.92, 0.98, 1.0), wire * (0.48 + 0.45 * deform));
+      finalColor = vec4f(col * ndl + vec3f(0.10, 0.18, 0.24) * rim, finalColor.a);
     }
   } else if (uniforms.uNilaOptics.x < 0.5) {
     #ifdef NORMAL
@@ -856,6 +883,7 @@ export const NILA_LOOK_MODES = {
   tissue: 2,
   touch: 3,
   thermal: 4,
+  grid: 5,
 };
 
 export function createBiomechUniformState() {
