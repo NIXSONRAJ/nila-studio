@@ -128,23 +128,34 @@ function createStudioEnvironmentCube(scene) {
 
 export async function createBabylonNilaStudio(canvas, hooks = {}) {
   const { onProgress, onTelemetry, onTouch } = hooks;
+  const qs = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const forceWebgl = qs?.get("renderer") === "webgl";
+  const forcePrePass = qs?.get("forceprepass") === "1";
   onProgress?.(6, "Detecting WebGPU / WebGL2 hardware backend...");
 
   let engine;
   let backendName = "WebGL2";
-  try {
-    const webgpuOk = await WebGPUEngine.IsSupportedAsync;
-    if (webgpuOk) {
-      engine = new WebGPUEngine(canvas, {
-        antialias: true,
-        powerPreference: "high-performance",
-        adaptToDeviceRatio: true,
-      });
-      await engine.initAsync();
-      backendName = "WebGPU (WGSL)";
+  if (!forceWebgl) {
+    try {
+      const webgpuOk = await WebGPUEngine.IsSupportedAsync;
+      if (webgpuOk) {
+        engine = new WebGPUEngine(canvas, {
+          antialias: true,
+          powerPreference: "high-performance",
+          adaptToDeviceRatio: true,
+        });
+        await engine.initAsync();
+        backendName = "WebGPU (WGSL)";
+      }
+    } catch (err) {
+      console.warn("[NilaStudio] WebGPU init failed, falling back to WebGL2:", err);
+      try {
+        engine?.dispose?.();
+      } catch {
+        // ignore dispose error
+      }
+      engine = null;
     }
-  } catch {
-    engine = null;
   }
 
   if (!engine) {
@@ -154,10 +165,12 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
       powerPreference: "high-performance",
       adaptToDeviceRatio: true,
     });
-    backendName = `WebGL2 (${engine.getGlInfo().renderer.slice(0, 38)})`;
+    const glRenderer = engine.getGlInfo?.().renderer || "Hardware";
+    backendName = `WebGL2 (${glRenderer.slice(0, 38)})`;
   }
 
   const isSoftwareGpu = /SwiftShader|llvmpipe|Software/i.test(backendName);
+  const enableHighEffects = forcePrePass || !isSoftwareGpu;
   const scene = new Scene(engine);
   scene.useRightHandedSystem = true;
   // Sculpted Atelier charcoal studio backdrop for maximum skin SSS luminosity, hair rim halo & editorial depth
@@ -224,9 +237,9 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   catchLight.intensity = 0.95;
   catchLight.diffuse = new Color3(1.0, 0.98, 0.96);
 
-  const shadowGen = new ShadowGenerator(isSoftwareGpu ? 1024 : 2048, keyLight);
-  shadowGen.usePercentageCloserFiltering = !isSoftwareGpu;
-  shadowGen.filteringQuality = isSoftwareGpu ? ShadowGenerator.QUALITY_LOW : ShadowGenerator.QUALITY_HIGH;
+  const shadowGen = new ShadowGenerator(enableHighEffects ? 2048 : 1024, keyLight);
+  shadowGen.usePercentageCloserFiltering = enableHighEffects;
+  shadowGen.filteringQuality = enableHighEffects ? ShadowGenerator.QUALITY_HIGH : ShadowGenerator.QUALITY_LOW;
   shadowGen.bias = 0.0004;
   shadowGen.normalBias = 0.012;
 
@@ -242,8 +255,8 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   plinth.receiveShadows = true;
   plinth.isPickable = false;
 
-  // Full MSAA/Bloom on GPU; lean crisp AA on SwiftShader CPU fallback
-  if (!isSoftwareGpu) {
+  // Full MSAA/Bloom on GPU (or forced PrePass test); lean crisp AA on SwiftShader CPU fallback
+  if (enableHighEffects) {
     try {
       const pipeline = new DefaultRenderingPipeline("StudioPipeline", true, scene, [camera]);
       pipeline.samples = 4;
@@ -274,15 +287,25 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   }
 
   onProgress?.(20, "Loading Nila 4K GLB, 75 morphs & NatuPy FEM coefficients...");
+  const rawBase = import.meta.env?.BASE_URL || "./";
+  const assetBase = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+  const modelRootUrl = new URL(`${assetBase}models/`, document.baseURI).href;
+  const natupyUrl = new URL(`${assetBase}physics/natupy_534.json`, document.baseURI).href;
+
   const [result, natupyBundle] = await Promise.all([
-    SceneLoader.ImportMeshAsync("", "/models/", "nila.glb", scene, (evt) => {
-      if (evt.lengthComputable) {
+    SceneLoader.ImportMeshAsync("", modelRootUrl, "nila.glb", scene, (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
         const pct = 20 + Math.round((evt.loaded / evt.total) * 58);
         onProgress?.(pct, "Downloading 4K skin maps, central heterochromia & skinfit layer...");
       }
     }),
-    fetch("/physics/natupy_534.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(natupyUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
+
+  const renderableMeshes = (result.meshes || []).filter((m) => m.getTotalVertices() > 0);
+  if (renderableMeshes.length === 0) {
+    throw new Error(`No renderable meshes loaded from ${modelRootUrl}nila.glb`);
+  }
 
   const rootContainer = new TransformNode("NilaCharacterRoot", scene);
   const loadedRoot = result.meshes[0];
@@ -304,7 +327,7 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
 
   onProgress?.(82, "Activating Babylon PBR SubSurface, Pore DetailMap & Biomech Shader...");
   const uniformState = createBiomechUniformState();
-  const matInfo = configureNilaMaterials(scene, result.meshes, uniformState, !isSoftwareGpu);
+  const matInfo = configureNilaMaterials(scene, result.meshes, uniformState, enableHighEffects);
   const bodyMesh = result.meshes.find(
     (m) => m.morphTargetManager && m.morphTargetManager.numTargets >= 60 && m.name.toLowerCase().includes("fitted")
   ) || result.meshes.find((m) => m.morphTargetManager && m.morphTargetManager.numTargets >= 60);

@@ -70,27 +70,31 @@ varying vec3 vNilaLocal;
 varying vec3 vNilaStrain;
 varying vec2 vNilaTissue;
 
+float nilaSq(float x) {
+  return x * x;
+}
+
 float nilaTissueCompliance(vec3 restP) {
   float absX = abs(restP.x);
   float y = restP.y;
   float z = restP.z;
 
-  float bust = exp(-0.5 * pow((absX - 0.085) / 0.056, 2.0)) * exp(-0.5 * pow((y - 1.195) / 0.058, 2.0)) * mix(0.25, 1.0, smoothstep(0.02, 0.09, z)) * 0.96;
-  float glutes = exp(-0.5 * pow((absX - 0.088) / 0.075, 2.0)) * exp(-0.5 * pow((y - 0.835) / 0.078, 2.0)) * mix(0.30, 1.0, smoothstep(0.02, -0.06, z)) * 0.98;
-  float hips = exp(-0.5 * pow((absX - 0.165) / 0.055, 2.0)) * exp(-0.5 * pow((y - 0.865) / 0.070, 2.0)) * 0.86;
-  float thighs = exp(-0.5 * pow((y - 0.665) / 0.115, 2.0)) * mix(0.20, 1.0, 1.0 - smoothstep(0.16, 0.22, absX)) * 0.90;
-  float belly = exp(-0.5 * pow((y - 0.995) / 0.075, 2.0)) * (1.0 - smoothstep(0.11, 0.16, absX)) * mix(0.45, 0.78, smoothstep(-0.02, 0.06, z));
-  float triceps = exp(-0.5 * pow((absX - 0.22) / 0.075, 2.0)) * exp(-0.5 * pow((y - 1.22) / 0.085, 2.0)) * 0.66;
-  float calves = exp(-0.5 * pow((y - 0.32) / 0.085, 2.0)) * mix(0.20, 0.60, smoothstep(0.03, -0.03, z));
-  float cheeks = exp(-0.5 * pow((absX - 0.042) / 0.028, 2.0)) * exp(-0.5 * pow((y - 1.515) / 0.035, 2.0)) * mix(0.20, 0.68, smoothstep(0.02, 0.06, z));
+  float bust = exp(-0.5 * nilaSq((absX - 0.085) / 0.056)) * exp(-0.5 * nilaSq((y - 1.195) / 0.058)) * mix(0.25, 1.0, smoothstep(0.02, 0.09, z)) * 0.96;
+  float glutes = exp(-0.5 * nilaSq((absX - 0.088) / 0.075)) * exp(-0.5 * nilaSq((y - 0.835) / 0.078)) * mix(0.30, 1.0, smoothstep(0.02, -0.06, z)) * 0.98;
+  float hips = exp(-0.5 * nilaSq((absX - 0.165) / 0.055)) * exp(-0.5 * nilaSq((y - 0.865) / 0.070)) * 0.86;
+  float thighs = exp(-0.5 * nilaSq((y - 0.665) / 0.115)) * mix(0.20, 1.0, 1.0 - smoothstep(0.16, 0.22, absX)) * 0.90;
+  float belly = exp(-0.5 * nilaSq((y - 0.995) / 0.075)) * (1.0 - smoothstep(0.11, 0.16, absX)) * mix(0.45, 0.78, smoothstep(-0.02, 0.06, z));
+  float triceps = exp(-0.5 * nilaSq((absX - 0.22) / 0.075)) * exp(-0.5 * nilaSq((y - 1.22) / 0.085)) * 0.66;
+  float calves = exp(-0.5 * nilaSq((y - 0.32) / 0.085)) * mix(0.20, 0.60, smoothstep(0.03, -0.03, z));
+  float cheeks = exp(-0.5 * nilaSq((absX - 0.042) / 0.028)) * exp(-0.5 * nilaSq((y - 1.515) / 0.035)) * mix(0.20, 0.68, smoothstep(0.02, 0.06, z));
 
   float softTissue = max(max(max(bust, glutes), max(hips, thighs)), max(max(belly, triceps), max(calves, cheeks)));
   softTissue = max(softTissue, 0.26);
 
-  float forehead = exp(-0.5 * pow((y - 1.585) / 0.042, 2.0)) * exp(-0.5 * pow(absX / 0.055, 2.0)) * 0.80;
-  float clavicle = exp(-0.5 * pow((y - 1.355) / 0.025, 2.0)) * mix(0.20, 0.78, 1.0 - smoothstep(0.10, 0.15, absX));
-  float patella = exp(-0.5 * pow((y - 0.468) / 0.035, 2.0)) * mix(0.20, 0.82, smoothstep(0.00, 0.04, z));
-  float shin = exp(-0.5 * pow((y - 0.28) / 0.12, 2.0)) * mix(0.15, 0.85, smoothstep(0.01, 0.045, z));
+  float forehead = exp(-0.5 * nilaSq((y - 1.585) / 0.042)) * exp(-0.5 * nilaSq(absX / 0.055)) * 0.80;
+  float clavicle = exp(-0.5 * nilaSq((y - 1.355) / 0.025)) * mix(0.20, 0.78, 1.0 - smoothstep(0.10, 0.15, absX));
+  float patella = exp(-0.5 * nilaSq((y - 0.468) / 0.035)) * mix(0.20, 0.82, smoothstep(0.00, 0.04, z));
+  float shin = exp(-0.5 * nilaSq((y - 0.28) / 0.12)) * mix(0.15, 0.85, smoothstep(0.01, 0.045, z));
   float boneStiff = max(max(forehead, clavicle), max(patella, shin));
 
   return clamp(softTissue * (1.0 - boneStiff * 0.68), 0.12, 0.98);
@@ -106,17 +110,17 @@ void evalWaveSlotGLSL(
   if (d >= r) return;
 
   float fall = smoothstep(r, 0.0, d);
-  float indentK = exp(-pow(d / (r * 0.42), 2.0));
-  float rimK = exp(-pow((d - r * 0.62) / (r * 0.28), 2.0)) * 0.36;
+  float indentK = exp(-nilaSq(d / (r * 0.42)));
+  float rimK = exp(-nilaSq((d - r * 0.62) / (r * 0.28))) * 0.36;
 
   // Center indent + Poisson surrounding collar bulge
   vec3 normDisp = restN * ((indentK - rimK * 0.72) * wDisp.w * comp);
   // Direct 3D pull/drag deformation (localized — never crosses torso centerline unless radius overlaps)
-  vec3 dragDisp = wDisp.xyz * (pow(fall, 1.25) * (0.42 + 0.78 * comp));
+  vec3 dragDisp = wDisp.xyz * (pow(max(1e-5, fall), 1.25) * (0.42 + 0.78 * comp));
 
   totalDisp += normDisp + dragDisp;
   float dragLen = length(wDisp.xyz);
-  float wavePull = (dragLen * 18.0 * pow(fall, 0.95)) - (indentK * abs(wDisp.w) * 46.0) + (rimK * abs(wDisp.w) * 58.0);
+  float wavePull = (dragLen * 18.0 * pow(max(1e-5, fall), 0.95)) - (indentK * abs(wDisp.w) * 46.0) + (rimK * abs(wDisp.w) * 58.0);
   signedStrain += wavePull * comp;
   touchHeat = max(touchHeat, (fall * (dragLen * 22.0 + abs(wDisp.w) * 55.0)) * comp);
 }
@@ -143,19 +147,19 @@ const SHARED_GLSL_VERT_BODY = /* glsl */ `
   // Independent Left / Right / Full-body Havok spring-node inertia
   float isL = smoothstep(-0.008, 0.014, restP.x);
   float isR = smoothstep(0.008, -0.014, restP.x);
-  float bustEnv = exp(-0.5 * pow((absX - 0.088) / 0.056, 2.0)) * exp(-0.5 * pow((restP.y - 1.195) / 0.058, 2.0)) * smoothstep(0.04, 0.13, restP.z);
+  float bustEnv = exp(-0.5 * nilaSq((absX - 0.088) / 0.056)) * exp(-0.5 * nilaSq((restP.y - 1.195) / 0.058)) * smoothstep(0.04, 0.13, restP.z);
   float bustL = bustEnv * isL;
   float bustR = bustEnv * isR;
 
-  float gluteEnv = exp(-0.5 * pow((absX - 0.086) / 0.072, 2.0)) * exp(-0.5 * pow((restP.y - 0.832) / 0.078, 2.0)) * smoothstep(-0.02, -0.12, restP.z);
+  float gluteEnv = exp(-0.5 * nilaSq((absX - 0.086) / 0.072)) * exp(-0.5 * nilaSq((restP.y - 0.832) / 0.078)) * smoothstep(-0.02, -0.12, restP.z);
   float gluteL = gluteEnv * isL;
   float gluteR = gluteEnv * isR;
 
-  float thighMask = exp(-0.5 * pow((absX - 0.105) / 0.068, 2.0)) * smoothstep(0.50, 0.68, restP.y) * (1.0 - smoothstep(0.77, 0.88, restP.y));
-  float hipMask = exp(-0.5 * pow((absX - 0.165) / 0.055, 2.0)) * exp(-0.5 * pow((restP.y - 0.865) / 0.068, 2.0));
-  float bellyMask = exp(-0.5 * pow((restP.y - 0.995) / 0.072, 2.0)) * (1.0 - smoothstep(0.11, 0.15, absX)) * smoothstep(0.02, 0.10, restP.z);
-  float tricepMask = smoothstep(0.20, 0.28, absX) * exp(-0.5 * pow((restP.y - 1.21) / 0.082, 2.0));
-  float cheekMask = exp(-0.5 * pow((absX - 0.042) / 0.026, 2.0)) * exp(-0.5 * pow((restP.y - 1.515) / 0.032, 2.0)) * smoothstep(0.03, 0.08, restP.z);
+  float thighMask = exp(-0.5 * nilaSq((absX - 0.105) / 0.068)) * smoothstep(0.50, 0.68, restP.y) * (1.0 - smoothstep(0.77, 0.88, restP.y));
+  float hipMask = exp(-0.5 * nilaSq((absX - 0.165) / 0.055)) * exp(-0.5 * nilaSq((restP.y - 0.865) / 0.068));
+  float bellyMask = exp(-0.5 * nilaSq((restP.y - 0.995) / 0.072)) * (1.0 - smoothstep(0.11, 0.15, absX)) * smoothstep(0.02, 0.10, restP.z);
+  float tricepMask = smoothstep(0.20, 0.28, absX) * exp(-0.5 * nilaSq((restP.y - 1.21) / 0.082));
+  float cheekMask = exp(-0.5 * nilaSq((absX - 0.042) / 0.026)) * exp(-0.5 * nilaSq((restP.y - 1.515) / 0.032)) * smoothstep(0.03, 0.08, restP.z);
 
   vec3 havokDisp = vec3(
     uNilaDynLower.z * sign(restP.x + 1e-4) * thighMask * 0.008 + uNilaDynLimb.x * hipMask * isL - uNilaDynLimb.y * hipMask * isR,
@@ -180,10 +184,10 @@ const SHARED_GLSL_VERT_BODY = /* glsl */ `
   vNilaLocal = restP;
 
   // Joint flexion compression & skin stretch proxy per region
-  float kneeL = smoothstep(0.0, 0.20, restP.x) * exp(-0.5 * pow((restP.y - 0.468) / 0.048, 2.0));
-  float kneeR = smoothstep(0.0, -0.20, restP.x) * exp(-0.5 * pow((restP.y - 0.468) / 0.048, 2.0));
-  float elbow = smoothstep(0.22, 0.32, absX) * exp(-0.5 * pow((restP.y - 1.142) / 0.052, 2.0));
-  float neckMask = exp(-0.5 * pow((restP.y - 1.435) / 0.036, 2.0)) * step(absX, 0.075);
+  float kneeL = smoothstep(0.0, 0.20, restP.x) * exp(-0.5 * nilaSq((restP.y - 0.468) / 0.048));
+  float kneeR = smoothstep(0.0, -0.20, restP.x) * exp(-0.5 * nilaSq((restP.y - 0.468) / 0.048));
+  float elbow = smoothstep(0.22, 0.32, absX) * exp(-0.5 * nilaSq((restP.y - 1.142) / 0.052));
+  float neckMask = exp(-0.5 * nilaSq((restP.y - 1.435) / 0.036)) * step(absX, 0.075);
 
   float bendMag = kneeL * uNilaZones.x + kneeR * uNilaZones.y + elbow * uNilaFlex.z + neckMask * uNilaZones.z;
   float frontCreaseMask = smoothstep(-0.04, 0.04, restP.z) * (elbow + neckMask) + smoothstep(0.04, -0.05, restP.z) * (kneeL + kneeR);
@@ -202,30 +206,64 @@ varying vNilaLocal: vec3f;
 varying vNilaStrain: vec3f;
 varying vNilaTissue: vec2f;
 
+fn nilaSqW(x: f32) -> f32 {
+  return x * x;
+}
+
+struct NilaWaveOut {
+  disp: vec3f,
+  strain: f32,
+  heat: f32,
+};
+
 fn nilaTissueCompliance(restP: vec3f) -> f32 {
   let absX: f32 = abs(restP.x);
   let y: f32 = restP.y;
   let z: f32 = restP.z;
 
-  let bust: f32 = exp(-0.5 * pow((absX - 0.085) / 0.056, 2.0)) * exp(-0.5 * pow((y - 1.195) / 0.058, 2.0)) * mix(0.25, 1.0, smoothstep(0.02, 0.09, z)) * 0.96;
-  let glutes: f32 = exp(-0.5 * pow((absX - 0.088) / 0.075, 2.0)) * exp(-0.5 * pow((y - 0.835) / 0.078, 2.0)) * mix(0.30, 1.0, smoothstep(0.02, -0.06, z)) * 0.98;
-  let hips: f32 = exp(-0.5 * pow((absX - 0.165) / 0.055, 2.0)) * exp(-0.5 * pow((y - 0.865) / 0.070, 2.0)) * 0.86;
-  let thighs: f32 = exp(-0.5 * pow((y - 0.665) / 0.115, 2.0)) * mix(0.20, 1.0, 1.0 - smoothstep(0.16, 0.22, absX)) * 0.90;
-  let belly: f32 = exp(-0.5 * pow((y - 0.995) / 0.075, 2.0)) * (1.0 - smoothstep(0.11, 0.16, absX)) * mix(0.45, 0.78, smoothstep(-0.02, 0.06, z));
-  let triceps: f32 = exp(-0.5 * pow((absX - 0.22) / 0.075, 2.0)) * exp(-0.5 * pow((y - 1.22) / 0.085, 2.0)) * 0.66;
-  let calves: f32 = exp(-0.5 * pow((y - 0.32) / 0.085, 2.0)) * mix(0.20, 0.60, smoothstep(0.03, -0.03, z));
-  let cheeks: f32 = exp(-0.5 * pow((absX - 0.042) / 0.028, 2.0)) * exp(-0.5 * pow((y - 1.515) / 0.035, 2.0)) * mix(0.20, 0.68, smoothstep(0.02, 0.06, z));
+  let bust: f32 = exp(-0.5 * nilaSqW((absX - 0.085) / 0.056)) * exp(-0.5 * nilaSqW((y - 1.195) / 0.058)) * mix(0.25, 1.0, smoothstep(0.02, 0.09, z)) * 0.96;
+  let glutes: f32 = exp(-0.5 * nilaSqW((absX - 0.088) / 0.075)) * exp(-0.5 * nilaSqW((y - 0.835) / 0.078)) * mix(0.30, 1.0, smoothstep(0.02, -0.06, z)) * 0.98;
+  let hips: f32 = exp(-0.5 * nilaSqW((absX - 0.165) / 0.055)) * exp(-0.5 * nilaSqW((y - 0.865) / 0.070)) * 0.86;
+  let thighs: f32 = exp(-0.5 * nilaSqW((y - 0.665) / 0.115)) * mix(0.20, 1.0, 1.0 - smoothstep(0.16, 0.22, absX)) * 0.90;
+  let belly: f32 = exp(-0.5 * nilaSqW((y - 0.995) / 0.075)) * (1.0 - smoothstep(0.11, 0.16, absX)) * mix(0.45, 0.78, smoothstep(-0.02, 0.06, z));
+  let triceps: f32 = exp(-0.5 * nilaSqW((absX - 0.22) / 0.075)) * exp(-0.5 * nilaSqW((y - 1.22) / 0.085)) * 0.66;
+  let calves: f32 = exp(-0.5 * nilaSqW((y - 0.32) / 0.085)) * mix(0.20, 0.60, smoothstep(0.03, -0.03, z));
+  let cheeks: f32 = exp(-0.5 * nilaSqW((absX - 0.042) / 0.028)) * exp(-0.5 * nilaSqW((y - 1.515) / 0.035)) * mix(0.20, 0.68, smoothstep(0.02, 0.06, z));
 
   var softTissue: f32 = max(max(max(bust, glutes), max(hips, thighs)), max(max(belly, triceps), max(calves, cheeks)));
   softTissue = max(softTissue, 0.26);
 
-  let forehead: f32 = exp(-0.5 * pow((y - 1.585) / 0.042, 2.0)) * exp(-0.5 * pow(absX / 0.055, 2.0)) * 0.80;
-  let clavicle: f32 = exp(-0.5 * pow((y - 1.355) / 0.025, 2.0)) * mix(0.20, 0.78, 1.0 - smoothstep(0.10, 0.15, absX));
-  let patella: f32 = exp(-0.5 * pow((y - 0.468) / 0.035, 2.0)) * mix(0.20, 0.82, smoothstep(0.00, 0.04, z));
-  let shin: f32 = exp(-0.5 * pow((y - 0.28) / 0.12, 2.0)) * mix(0.15, 0.85, smoothstep(0.01, 0.045, z));
+  let forehead: f32 = exp(-0.5 * nilaSqW((y - 1.585) / 0.042)) * exp(-0.5 * nilaSqW(absX / 0.055)) * 0.80;
+  let clavicle: f32 = exp(-0.5 * nilaSqW((y - 1.355) / 0.025)) * mix(0.20, 0.78, 1.0 - smoothstep(0.10, 0.15, absX));
+  let patella: f32 = exp(-0.5 * nilaSqW((y - 0.468) / 0.035)) * mix(0.20, 0.82, smoothstep(0.00, 0.04, z));
+  let shin: f32 = exp(-0.5 * nilaSqW((y - 0.28) / 0.12)) * mix(0.15, 0.85, smoothstep(0.01, 0.045, z));
   let boneStiff: f32 = max(max(forehead, clavicle), max(patella, shin));
 
   return clamp(softTissue * (1.0 - boneStiff * 0.68), 0.12, 0.98);
+}
+
+fn evalWaveSlotWGSL(wPos: vec4f, wDisp: vec4f, worldP: vec3f, restN: vec3f, comp: f32) -> NilaWaveOut {
+  var res: NilaWaveOut = NilaWaveOut(vec3f(0.0, 0.0, 0.0), 0.0, 0.0);
+  if (wPos.w <= 0.001) {
+    return res;
+  }
+  let r: f32 = max(0.035, wPos.w);
+  let d: f32 = length(worldP - wPos.xyz);
+  if (d >= r) {
+    return res;
+  }
+
+  let fall: f32 = smoothstep(r, 0.0, d);
+  let indentK: f32 = exp(-nilaSqW(d / (r * 0.42)));
+  let rimK: f32 = exp(-nilaSqW((d - r * 0.62) / (r * 0.28))) * 0.36;
+
+  let normDisp: vec3f = restN * ((indentK - rimK * 0.72) * wDisp.w * comp);
+  let dragDisp: vec3f = wDisp.xyz * (pow(max(1e-5, fall), 1.25) * (0.42 + 0.78 * comp));
+  res.disp = normDisp + dragDisp;
+  let dragLen: f32 = length(wDisp.xyz);
+  res.strain = ((dragLen * 18.0 * pow(max(1e-5, fall), 0.95)) - (indentK * abs(wDisp.w) * 46.0) + (rimK * abs(wDisp.w) * 58.0)) * comp;
+  res.heat = (fall * (dragLen * 22.0 + abs(wDisp.w) * 55.0)) * comp;
+  return res;
 }
 `;
 
@@ -239,49 +277,32 @@ const SHARED_WGSL_VERT_BODY = /* wgsl */ `
   let comp: f32 = clamp(nilaTissueCompliance(restP) + uniforms.uNilaViz.w, 0.10, 1.0);
   let absX: f32 = abs(restP.x);
 
-  var touchDisp: vec3f = vec3f(0.0, 0.0, 0.0);
-  var waveStrain: f32 = 0.0;
-  var touchHeat: f32 = 0.0;
-
-  let wPosArr = array<vec4f, 4>(uniforms.uNilaWavePos0, uniforms.uNilaWavePos1, uniforms.uNilaWavePos2, uniforms.uNilaWavePos3);
-  let wDispArr = array<vec4f, 4>(uniforms.uNilaWaveDisp0, uniforms.uNilaWaveDisp1, uniforms.uNilaWaveDisp2, uniforms.uNilaWaveDisp3);
-
-  for (var wi: i32 = 0; wi < 4; wi = wi + 1) {
-    let wp = wPosArr[wi];
-    let wd = wDispArr[wi];
-    if (wp.w > 0.001) {
-      let r: f32 = max(0.035, wp.w);
-      let d: f32 = length(worldPos.xyz - wp.xyz);
-      if (d < r) {
-        let fall: f32 = smoothstep(r, 0.0, d);
-        let indentK: f32 = exp(-pow(d / (r * 0.42), 2.0));
-        let rimK: f32 = exp(-pow((d - r * 0.62) / (r * 0.28), 2.0)) * 0.36;
-        touchDisp = touchDisp + restN * ((indentK - rimK * 0.72) * wd.w * comp) + wd.xyz * (pow(fall, 1.25) * (0.42 + 0.78 * comp));
-        let dragLen: f32 = length(wd.xyz);
-        waveStrain = waveStrain + ((dragLen * 18.0 * pow(fall, 0.95)) - (indentK * abs(wd.w) * 46.0) + (rimK * abs(wd.w) * 58.0)) * comp;
-        touchHeat = max(touchHeat, (fall * (dragLen * 22.0 + abs(wd.w) * 55.0)) * comp);
-      }
-    }
-  }
+  let w0: NilaWaveOut = evalWaveSlotWGSL(uniforms.uNilaWavePos0, uniforms.uNilaWaveDisp0, worldPos.xyz, restN, comp);
+  let w1: NilaWaveOut = evalWaveSlotWGSL(uniforms.uNilaWavePos1, uniforms.uNilaWaveDisp1, worldPos.xyz, restN, comp);
+  let w2: NilaWaveOut = evalWaveSlotWGSL(uniforms.uNilaWavePos2, uniforms.uNilaWaveDisp2, worldPos.xyz, restN, comp);
+  let w3: NilaWaveOut = evalWaveSlotWGSL(uniforms.uNilaWavePos3, uniforms.uNilaWaveDisp3, worldPos.xyz, restN, comp);
+  var touchDisp: vec3f = w0.disp + w1.disp + w2.disp + w3.disp;
+  let waveStrain: f32 = w0.strain + w1.strain + w2.strain + w3.strain;
+  let touchHeat: f32 = max(max(w0.heat, w1.heat), max(w2.heat, w3.heat));
 
   let isL: f32 = smoothstep(-0.008, 0.014, restP.x);
   let isR: f32 = smoothstep(0.008, -0.014, restP.x);
-  let bustEnv: f32 = exp(-0.5 * pow((absX - 0.088) / 0.056, 2.0)) * exp(-0.5 * pow((restP.y - 1.195) / 0.058, 2.0)) * smoothstep(0.04, 0.13, restP.z);
+  let bustEnv: f32 = exp(-0.5 * nilaSqW((absX - 0.088) / 0.056)) * exp(-0.5 * nilaSqW((restP.y - 1.195) / 0.058)) * smoothstep(0.04, 0.13, restP.z);
   let bustL: f32 = bustEnv * isL;
   let bustR: f32 = bustEnv * isR;
 
-  let gluteEnv: f32 = exp(-0.5 * pow((absX - 0.086) / 0.072, 2.0)) * exp(-0.5 * pow((restP.y - 0.832) / 0.078, 2.0)) * smoothstep(-0.02, -0.12, restP.z);
+  let gluteEnv: f32 = exp(-0.5 * nilaSqW((absX - 0.086) / 0.072)) * exp(-0.5 * nilaSqW((restP.y - 0.832) / 0.078)) * smoothstep(-0.02, -0.12, restP.z);
   let gluteL: f32 = gluteEnv * isL;
   let gluteR: f32 = gluteEnv * isR;
 
-  let thighMask: f32 = exp(-0.5 * pow((absX - 0.105) / 0.068, 2.0)) * smoothstep(0.50, 0.68, restP.y) * (1.0 - smoothstep(0.77, 0.88, restP.y));
-  let hipMask: f32 = exp(-0.5 * pow((absX - 0.165) / 0.055, 2.0)) * exp(-0.5 * pow((restP.y - 0.865) / 0.068, 2.0));
-  let bellyMask: f32 = exp(-0.5 * pow((restP.y - 0.995) / 0.072, 2.0)) * (1.0 - smoothstep(0.11, 0.15, absX)) * smoothstep(0.02, 0.10, restP.z);
-  let tricepMask: f32 = smoothstep(0.20, 0.28, absX) * exp(-0.5 * pow((restP.y - 1.21) / 0.082, 2.0));
-  let cheekMask: f32 = exp(-0.5 * pow((absX - 0.042) / 0.026, 2.0)) * exp(-0.5 * pow((restP.y - 1.515) / 0.032, 2.0)) * smoothstep(0.03, 0.08, restP.z);
+  let thighMask: f32 = exp(-0.5 * nilaSqW((absX - 0.105) / 0.068)) * smoothstep(0.50, 0.68, restP.y) * (1.0 - smoothstep(0.77, 0.88, restP.y));
+  let hipMask: f32 = exp(-0.5 * nilaSqW((absX - 0.165) / 0.055)) * exp(-0.5 * nilaSqW((restP.y - 0.865) / 0.068));
+  let bellyMask: f32 = exp(-0.5 * nilaSqW((restP.y - 0.995) / 0.072)) * (1.0 - smoothstep(0.11, 0.15, absX)) * smoothstep(0.02, 0.10, restP.z);
+  let tricepMask: f32 = smoothstep(0.20, 0.28, absX) * exp(-0.5 * nilaSqW((restP.y - 1.21) / 0.082));
+  let cheekMask: f32 = exp(-0.5 * nilaSqW((absX - 0.042) / 0.026)) * exp(-0.5 * nilaSqW((restP.y - 1.515) / 0.032)) * smoothstep(0.03, 0.08, restP.z);
 
   let sgnX: f32 = select(-1.0, 1.0, restP.x >= 0.0);
-  let havokDisp: vec3f = vec3f(
+  var havokDisp: vec3f = vec3f(
     uniforms.uNilaDynLower.z * sgnX * thighMask * 0.008 + uniforms.uNilaDynLimb.x * hipMask * isL - uniforms.uNilaDynLimb.y * hipMask * isR,
     uniforms.uNilaDynUpper.x * bustL + uniforms.uNilaDynUpper.z * bustR + uniforms.uNilaDynLower.x * gluteL + uniforms.uNilaDynLower.y * gluteR + uniforms.uNilaDynLower.w * bellyMask + uniforms.uNilaDynLimb.z * tricepMask + uniforms.uNilaDynLimb.w * cheekMask,
     uniforms.uNilaDynUpper.y * bustL + uniforms.uNilaDynUpper.w * bustR - (uniforms.uNilaDynLower.x * gluteL + uniforms.uNilaDynLower.y * gluteR) * 0.45
@@ -299,15 +320,17 @@ const SHARED_WGSL_VERT_BODY = /* wgsl */ `
       uniforms.uNilaHair.y * hairEnv,
       uniforms.uNilaHair.z * hairEnv + cos(uniforms.uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv + frizzZ
     );
+    touchDisp = vec3f(0.0, 0.0, 0.0);
+    havokDisp = vec3f(0.0, 0.0, 0.0);
   }
   worldPos = vec4f(worldPos.xyz + hDisp, worldPos.w);
   vertexOutputs.vPositionW = worldPos.xyz;
   vertexOutputs.vNilaLocal = restP;
 
-  let kneeL: f32 = smoothstep(0.0, 0.20, restP.x) * exp(-0.5 * pow((restP.y - 0.468) / 0.048, 2.0));
-  let kneeR: f32 = smoothstep(0.0, -0.20, restP.x) * exp(-0.5 * pow((restP.y - 0.468) / 0.048, 2.0));
-  let elbow: f32 = smoothstep(0.22, 0.32, absX) * exp(-0.5 * pow((restP.y - 1.142) / 0.052, 2.0));
-  let neckMask: f32 = exp(-0.5 * pow((restP.y - 1.435) / 0.036, 2.0)) * step(absX, 0.075);
+  let kneeL: f32 = smoothstep(0.0, 0.20, restP.x) * exp(-0.5 * nilaSqW((restP.y - 0.468) / 0.048));
+  let kneeR: f32 = smoothstep(0.0, -0.20, restP.x) * exp(-0.5 * nilaSqW((restP.y - 0.468) / 0.048));
+  let elbow: f32 = smoothstep(0.22, 0.32, absX) * exp(-0.5 * nilaSqW((restP.y - 1.142) / 0.052));
+  let neckMask: f32 = exp(-0.5 * nilaSqW((restP.y - 1.435) / 0.036)) * step(absX, 0.075);
 
   let bendMag: f32 = kneeL * uniforms.uNilaZones.x + kneeR * uniforms.uNilaZones.y + elbow * uniforms.uNilaFlex.z + neckMask * uniforms.uNilaZones.z;
   let frontCreaseMask: f32 = smoothstep(-0.04, 0.04, restP.z) * (elbow + neckMask) + smoothstep(0.04, -0.05, restP.z) * (kneeL + kneeR);
@@ -325,6 +348,10 @@ const GLSL_FRAG_HELPERS = /* glsl */ `
 varying vec3 vNilaLocal;
 varying vec3 vNilaStrain;
 varying vec2 vNilaTissue;
+
+float nilaSq(float x) {
+  return x * x;
+}
 
 float nilaHexDist(vec2 p) {
   p = abs(p);
@@ -351,7 +378,7 @@ const SHARED_GLSL_FRAG_BEFORE_LIGHTS = /* glsl */ `
     float tHeat = vNilaStrain.y;
 
     // Live dermal capillary blood flush weighted by adipose perfusion & touch warmth
-    float cheekR = exp(-0.5 * pow((absX - 0.042) / 0.018, 2.0)) * exp(-0.5 * pow((vNilaLocal.y - 1.515) / 0.018, 2.0)) * smoothstep(0.045, 0.09, vNilaLocal.z);
+    float cheekR = exp(-0.5 * nilaSq((absX - 0.042) / 0.018)) * exp(-0.5 * nilaSq((vNilaLocal.y - 1.515) / 0.018)) * smoothstep(0.045, 0.09, vNilaLocal.z);
     float adiposeGlow = smoothstep(0.55, 0.96, comp) * 0.14;
     float exertFlush = clamp((cheekR * 0.55 + stretch * 0.30 + tHeat * 0.42 + adiposeGlow) * uNilaFlex.x, 0.0, 0.42);
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3(1.16, 0.82, 0.76), exertFlush);
@@ -372,14 +399,14 @@ const SHARED_GLSL_FRAG_BEFORE_LIGHTS = /* glsl */ `
     surfaceAlbedo *= mix(vec3(1.0), vec3(1.04, 0.99, 0.97), clamp(stretch * 0.45, 0.0, 0.45));
 
     // Anatomical under-bust & under-glute gravity crescent folds + silvery stretch marks
-    float ubC = 1.142 + 0.018 * pow((absX - 0.072) / 0.060, 2.0);
-    float ubF = exp(-0.5 * pow((vNilaLocal.y - ubC) / 0.0075, 2.0)) * smoothstep(0.022, 0.036, absX) * (1.0 - smoothstep(0.115, 0.148, absX)) * smoothstep(0.068, 0.125, vNilaLocal.z);
-    float gfC = 0.764 + 0.020 * pow((absX - 0.092) / 0.075, 2.0);
-    float gfF = exp(-0.5 * pow((vNilaLocal.y - gfC) / 0.009, 2.0)) * smoothstep(0.016, 0.032, absX) * (1.0 - smoothstep(0.130, 0.168, absX)) * smoothstep(-0.025, -0.088, vNilaLocal.z);
+    float ubC = 1.142 + 0.018 * nilaSq((absX - 0.072) / 0.060);
+    float ubF = exp(-0.5 * nilaSq((vNilaLocal.y - ubC) / 0.0075)) * smoothstep(0.022, 0.036, absX) * (1.0 - smoothstep(0.115, 0.148, absX)) * smoothstep(0.068, 0.125, vNilaLocal.z);
+    float gfC = 0.764 + 0.020 * nilaSq((absX - 0.092) / 0.075);
+    float gfF = exp(-0.5 * nilaSq((vNilaLocal.y - gfC) / 0.009)) * smoothstep(0.016, 0.032, absX) * (1.0 - smoothstep(0.130, 0.168, absX)) * smoothstep(-0.025, -0.088, vNilaLocal.z);
     float foldDelta = clamp((uNilaAnat.x - 1.0) * ubF * 0.22 + (uNilaAnat.y - 1.0) * gfF * 0.26, -0.18, 0.24);
     surfaceAlbedo *= (1.0 - foldDelta);
 
-    float smZone = smoothstep(0.115, 0.165, absX) * (1.0 - smoothstep(0.185, 0.220, absX)) * exp(-0.5 * pow((vNilaLocal.y - 0.795) / 0.085, 2.0)) * 0.8 + exp(-0.5 * pow((absX - 0.095) / 0.032, 2.0)) * exp(-0.5 * pow((vNilaLocal.y - 1.168) / 0.022, 2.0)) * smoothstep(0.085, 0.145, vNilaLocal.z) * 0.5;
+    float smZone = smoothstep(0.115, 0.165, absX) * (1.0 - smoothstep(0.185, 0.220, absX)) * exp(-0.5 * nilaSq((vNilaLocal.y - 0.795) / 0.085)) * 0.8 + exp(-0.5 * nilaSq((absX - 0.095) / 0.032)) * exp(-0.5 * nilaSq((vNilaLocal.y - 1.168) / 0.022)) * smoothstep(0.085, 0.145, vNilaLocal.z) * 0.5;
     float smRib = max(0.0, sin(vNilaLocal.x * 430.0 + vNilaLocal.y * 95.0) - 0.80) / 0.20;
     surfaceAlbedo = mix(surfaceAlbedo, vec3(0.84, 0.77, 0.74), clamp(smZone * smRib * max(0.0, uNilaAnat.z - 0.5) * 0.16, 0.0, 0.18));
 
@@ -387,15 +414,15 @@ const SHARED_GLSL_FRAG_BEFORE_LIGHTS = /* glsl */ `
     surfaceAlbedo *= (1.0 + poreMicro);
 
     // Underband & boyshort compression flush marks
-    float bandUnder = exp(-0.5 * pow((vNilaLocal.y - 1.132) / 0.008, 2.0)) * step(absX, 0.16);
-    float bandWaist = exp(-0.5 * pow((vNilaLocal.y - 0.980) / 0.009, 2.0)) * step(absX, 0.17);
+    float bandUnder = exp(-0.5 * nilaSq((vNilaLocal.y - 1.132) / 0.008)) * step(absX, 0.16);
+    float bandWaist = exp(-0.5 * nilaSq((vNilaLocal.y - 0.980) / 0.009)) * step(absX, 0.17);
     float bandPress = (bandUnder + bandWaist) * uNilaOptics.y;
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3(1.08, 0.88, 0.85), clamp(bandPress * 0.35, 0.0, 0.28));
 
     // Fading rosy pinch / slap mark
     float mDist = length(vPositionW - uNilaMarkPos.xyz);
     float mRad = max(0.025, uNilaMarkPos.w);
-    float markW = exp(-pow(mDist / (mRad * 0.52), 2.0)) * uNilaMarkVal.x;
+    float markW = exp(-nilaSq(mDist / (mRad * 0.52))) * uNilaMarkVal.x;
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3(1.24, 0.62, 0.64), clamp(markW * 0.58, 0.0, 0.55));
   } else if (uNilaOptics.x < 1.5) {
     // Elastane textile knit stretch illumination + Lace / Diamond Mesh / Holo modes
@@ -436,7 +463,7 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
     #endif
     vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
     float ndl = 0.56 + 0.44 * clamp(dot(nW, normalize(vec3(0.42, 0.72, 0.55))), -0.25, 1.0);
-    float rim = pow(clamp(1.0 - max(dot(nW, vW), 0.0), 0.0, 1.0), 2.8);
+    float rim = pow(max(1e-5, clamp(1.0 - max(dot(nW, vW), 0.0), 0.0, 1.0)), 2.8);
     float strain = vNilaStrain.x;
     float tHeat = vNilaStrain.y;
     float stretch = vNilaStrain.z;
@@ -496,8 +523,8 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
     vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
     float ndv = clamp(dot(nW, vW), 0.0, 1.0);
     float ndlKey = dot(nW, normalize(vec3(0.45, 0.65, 0.61)));
-    float scatterBand = exp(-pow(ndlKey / 0.26, 2.0)) * smoothstep(-0.45, 0.25, ndlKey);
-    float vellusRim = pow(1.0 - ndv, 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    float scatterBand = exp(-nilaSq(ndlKey / 0.26)) * smoothstep(-0.45, 0.25, ndlKey);
+    float vellusRim = pow(max(1e-5, 1.0 - ndv), 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3(-0.35, 0.55, -0.75))), 0.0, 1.0));
     float vellusGain = clamp(uNilaAnat.w, 0.0, 1.8);
     finalColor.rgb += finalColor.rgb * vec3(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * vNilaTissue.x);
     finalColor.rgb += vec3(0.036, 0.028, 0.022) * vellusRim * vellusGain;
@@ -506,7 +533,7 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
     #ifdef NORMAL
     vec3 nW = normalize(normalW + vec3(0.0, 0.0005, 0.0));
     vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
-    float hairRim = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.6);
+    float hairRim = pow(max(1e-5, 1.0 - clamp(dot(nW, vW), 0.0, 1.0)), 3.6);
     float backDot = clamp(dot(nW, normalize(vec3(-0.28, 0.58, -0.76))), 0.0, 1.0);
     float humidityGlow = 0.85 + 0.55 * clamp(uNilaDetail.y, 0.0, 1.5);
     finalColor.rgb += vec3(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow;
@@ -518,6 +545,10 @@ const WGSL_FRAG_HELPERS = /* wgsl */ `
 varying vNilaLocal: vec3f;
 varying vNilaStrain: vec3f;
 varying vNilaTissue: vec2f;
+
+fn nilaSqW(x: f32) -> f32 {
+  return x * x;
+}
 
 fn nilaHexDistW(pIn: vec2f) -> f32 {
   let p = abs(pIn);
@@ -544,7 +575,7 @@ const SHARED_WGSL_FRAG_BEFORE_LIGHTS = /* wgsl */ `
     let stretch: f32 = fragmentInputs.vNilaStrain.z;
     let tHeat: f32 = fragmentInputs.vNilaStrain.y;
 
-    let cheekR: f32 = exp(-0.5 * pow((absX - 0.042) / 0.018, 2.0)) * exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 1.515) / 0.018, 2.0)) * smoothstep(0.045, 0.09, fragmentInputs.vNilaLocal.z);
+    let cheekR: f32 = exp(-0.5 * nilaSqW((absX - 0.042) / 0.018)) * exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - 1.515) / 0.018)) * smoothstep(0.045, 0.09, fragmentInputs.vNilaLocal.z);
     let adiposeGlow: f32 = smoothstep(0.55, 0.96, comp) * 0.14;
     let exertFlush: f32 = clamp((cheekR * 0.55 + stretch * 0.30 + tHeat * 0.42 + adiposeGlow) * uniforms.uNilaFlex.x, 0.0, 0.42);
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3f(1.16, 0.82, 0.76), exertFlush);
@@ -563,29 +594,29 @@ const SHARED_WGSL_FRAG_BEFORE_LIGHTS = /* wgsl */ `
     surfaceAlbedo = surfaceAlbedo * mix(vec3f(1.0), vec3f(1.04, 0.99, 0.97), clamp(stretch * 0.45, 0.0, 0.45));
 
     // Anatomical under-bust & under-glute gravity crescent folds + silvery stretch marks
-    let ubC: f32 = 1.142 + 0.018 * pow((absX - 0.072) / 0.060, 2.0);
-    let ubF: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - ubC) / 0.0075, 2.0)) * smoothstep(0.022, 0.036, absX) * (1.0 - smoothstep(0.115, 0.148, absX)) * smoothstep(0.068, 0.125, fragmentInputs.vNilaLocal.z);
-    let gfC: f32 = 0.764 + 0.020 * pow((absX - 0.092) / 0.075, 2.0);
-    let gfF: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - gfC) / 0.009, 2.0)) * smoothstep(0.016, 0.032, absX) * (1.0 - smoothstep(0.130, 0.168, absX)) * smoothstep(-0.025, -0.088, fragmentInputs.vNilaLocal.z);
+    let ubC: f32 = 1.142 + 0.018 * nilaSqW((absX - 0.072) / 0.060);
+    let ubF: f32 = exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - ubC) / 0.0075)) * smoothstep(0.022, 0.036, absX) * (1.0 - smoothstep(0.115, 0.148, absX)) * smoothstep(0.068, 0.125, fragmentInputs.vNilaLocal.z);
+    let gfC: f32 = 0.764 + 0.020 * nilaSqW((absX - 0.092) / 0.075);
+    let gfF: f32 = exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - gfC) / 0.009)) * smoothstep(0.016, 0.032, absX) * (1.0 - smoothstep(0.130, 0.168, absX)) * smoothstep(-0.025, -0.088, fragmentInputs.vNilaLocal.z);
     let foldDelta: f32 = clamp((uniforms.uNilaAnat.x - 1.0) * ubF * 0.22 + (uniforms.uNilaAnat.y - 1.0) * gfF * 0.26, -0.18, 0.24);
     surfaceAlbedo = surfaceAlbedo * (1.0 - foldDelta);
 
-    let smZone: f32 = smoothstep(0.115, 0.165, absX) * (1.0 - smoothstep(0.185, 0.220, absX)) * exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 0.795) / 0.085, 2.0)) * 0.8 + exp(-0.5 * pow((absX - 0.095) / 0.032, 2.0)) * exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 1.168) / 0.022, 2.0)) * smoothstep(0.085, 0.145, fragmentInputs.vNilaLocal.z) * 0.5;
+    let smZone: f32 = smoothstep(0.115, 0.165, absX) * (1.0 - smoothstep(0.185, 0.220, absX)) * exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - 0.795) / 0.085)) * 0.8 + exp(-0.5 * nilaSqW((absX - 0.095) / 0.032)) * exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - 1.168) / 0.022)) * smoothstep(0.085, 0.145, fragmentInputs.vNilaLocal.z) * 0.5;
     let smRib: f32 = max(0.0, sin(fragmentInputs.vNilaLocal.x * 430.0 + fragmentInputs.vNilaLocal.y * 95.0) - 0.80) / 0.20;
     surfaceAlbedo = mix(surfaceAlbedo, vec3f(0.84, 0.77, 0.74), clamp(smZone * smRib * max(0.0, uniforms.uNilaAnat.z - 0.5) * 0.16, 0.0, 0.18));
 
     let poreMicro: f32 = sin(fragmentInputs.vNilaLocal.x * 1650.0) * cos(fragmentInputs.vNilaLocal.y * 1650.0) * 0.008 * clamp(uniforms.uNilaDetail.z - 0.6, 0.0, 1.0);
     surfaceAlbedo = surfaceAlbedo * (1.0 + poreMicro);
 
-    let bandUnder: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 1.132) / 0.008, 2.0)) * step(absX, 0.16);
-    let bandWaist: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 0.980) / 0.009, 2.0)) * step(absX, 0.17);
+    let bandUnder: f32 = exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - 1.132) / 0.008)) * step(absX, 0.16);
+    let bandWaist: f32 = exp(-0.5 * nilaSqW((fragmentInputs.vNilaLocal.y - 0.980) / 0.009)) * step(absX, 0.17);
     let bandPress: f32 = (bandUnder + bandWaist) * uniforms.uNilaOptics.y;
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3f(1.08, 0.88, 0.85), clamp(bandPress * 0.35, 0.0, 0.28));
 
     // Fading rosy pinch / slap mark
     let mDist: f32 = length(fragmentInputs.vPositionW - uniforms.uNilaMarkPos.xyz);
     let mRad: f32 = max(0.025, uniforms.uNilaMarkPos.w);
-    let markW: f32 = exp(-pow(mDist / (mRad * 0.52), 2.0)) * uniforms.uNilaMarkVal.x;
+    let markW: f32 = exp(-nilaSqW(mDist / (mRad * 0.52))) * uniforms.uNilaMarkVal.x;
     surfaceAlbedo = mix(surfaceAlbedo, surfaceAlbedo * vec3f(1.24, 0.62, 0.64), clamp(markW * 0.58, 0.0, 0.55));
   } else if (uniforms.uNilaOptics.x < 1.5) {
     let weaveStretch: f32 = clamp(fragmentInputs.vNilaStrain.z * 0.26 + fragmentInputs.vNilaStrain.y * 0.16, 0.0, 0.32);
@@ -626,7 +657,7 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
     #endif
     let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
     let ndl: f32 = 0.56 + 0.44 * clamp(dot(nW, normalize(vec3f(0.42, 0.72, 0.55))), -0.25, 1.0);
-    let rim: f32 = pow(clamp(1.0 - max(dot(nW, vW), 0.0), 0.0, 1.0), 2.8);
+    let rim: f32 = pow(max(1e-5, clamp(1.0 - max(dot(nW, vW), 0.0), 0.0, 1.0)), 2.8);
     let strain: f32 = fragmentInputs.vNilaStrain.x;
     let tHeat: f32 = fragmentInputs.vNilaStrain.y;
     let stretch: f32 = fragmentInputs.vNilaStrain.z;
@@ -690,8 +721,8 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
     let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
     let ndv: f32 = clamp(dot(nW, vW), 0.0, 1.0);
     let ndlKey: f32 = dot(nW, normalize(vec3f(0.45, 0.65, 0.61)));
-    let scatterBand: f32 = exp(-pow(ndlKey / 0.26, 2.0)) * smoothstep(-0.45, 0.25, ndlKey);
-    let vellusRim: f32 = pow(1.0 - ndv, 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3f(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    let scatterBand: f32 = exp(-nilaSqW(ndlKey / 0.26)) * smoothstep(-0.45, 0.25, ndlKey);
+    let vellusRim: f32 = pow(max(1e-5, 1.0 - ndv), 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3f(-0.35, 0.55, -0.75))), 0.0, 1.0));
     let vellusGain: f32 = clamp(uniforms.uNilaAnat.w, 0.0, 1.8);
     let sRgb: vec3f = finalColor.rgb + finalColor.rgb * vec3f(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * fragmentInputs.vNilaTissue.x) + vec3f(0.036, 0.028, 0.022) * vellusRim * vellusGain;
     finalColor = vec4f(sRgb, finalColor.a);
@@ -700,7 +731,7 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
     #ifdef NORMAL
     let nW: vec3f = normalize(normalW + vec3f(0.0, 0.0005, 0.0));
     let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
-    let hairRim: f32 = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.6);
+    let hairRim: f32 = pow(max(1e-5, 1.0 - clamp(dot(nW, vW), 0.0, 1.0)), 3.6);
     let backDot: f32 = clamp(dot(nW, normalize(vec3f(-0.28, 0.58, -0.76))), 0.0, 1.0);
     let humidityGlow: f32 = 0.85 + 0.55 * clamp(uniforms.uNilaDetail.y, 0.0, 1.5);
     finalColor = vec4f(finalColor.rgb + vec3f(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow, finalColor.a);
@@ -914,11 +945,15 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       mat.subSurface.minimumThickness = 0.14;
       mat.subSurface.maximumThickness = 1.68;
       if (enablePrePass) {
-        const ssCfg = typeof scene.enableSubSurfaceForPrePass === "function" ? scene.enableSubSurfaceForPrePass() : null;
-        if (ssCfg) {
-          ssCfg.metersPerUnit = 1.0;
-          mat.subSurface.isScatteringEnabled = true;
-          mat.subSurface.scatteringDiffusionProfile = new Color3(0.46, 0.15, 0.08);
+        try {
+          const ssCfg = typeof scene.enableSubSurfaceForPrePass === "function" ? scene.enableSubSurfaceForPrePass() : null;
+          if (ssCfg) {
+            ssCfg.metersPerUnit = 1.0;
+            mat.subSurface.isScatteringEnabled = true;
+            mat.subSurface.scatteringDiffusionProfile = new Color3(0.46, 0.15, 0.08);
+          }
+        } catch (err) {
+          console.warn("[NilaSkinMaterial] PrePass subsurface skipped:", err);
         }
       }
 
