@@ -1,3 +1,8 @@
+import { NILA_MASTER_SPEC_DEFAULTS } from "./muscleBiomechanics.js";
+
+export const NILA_MASTER_SPEC_PROMPT =
+  "Build Nila 165 cm 63 kg 38-24-40 soft hourglass: narrow ribcage, softly toned abdomen, wide rounded pelvis, 38D/DD teardrop pendulum with 6 cm dusky rose-brown areolas, ~20 deg button nipples, under-bust crescent fold, full glutes with gravity under-butt folds and touching upper thighs, occipital protrusion, Kerala humid black waves and baby hairs, porcelain pores, silvery stretch marks, right-hip +2.5 mm asymmetry, and 7 canonical moles.";
+
 export const ANTHROPOMETRIC_BOUNDS = {
   measurements: {
     waist: [-0.20, 1.00],
@@ -8,6 +13,18 @@ export const ANTHROPOMETRIC_BOUNDS = {
     shoulders: [-0.30, 0.80],
     tone: [0.00, 1.25],
     heightScale: [0.92, 1.08],
+  },
+  anat: {
+    bustFoldDepth: [0.0, 1.60],
+    gluteFoldDepth: [0.0, 1.60],
+    stretchMarks: [0.0, 1.80],
+    vellusBodyHair: [0.0, 1.80],
+  },
+  detail: {
+    asymmetryGain: [0.0, 1.50],
+    humidityFrizz: [0.0, 1.50],
+    poreDepth: [0.20, 2.00],
+    moleWeight: [0.0, 1.50],
   },
   optics: {
     muscleGain: [0.0, 2.0],
@@ -26,14 +43,56 @@ export const ANTHROPOMETRIC_BOUNDS = {
     touchRadius: [0.06, 0.22],
     strainGain: [0.40, 2.60],
   },
-  whrMin: 0.56,
+  whrMin: 0.52,
   whrMax: 0.86,
 };
 
-export function computeExpectedWHR(waist, hips) {
-  const waistCm = 62.5 - waist * 5.2;
-  const hipsCm = 93.0 + hips * 8.0;
-  return hipsCm > 1 ? waistCm / hipsCm : 0.70;
+export function computeAnthropometricMetrics(m = {}) {
+  const waist = Number.isFinite(m.waist) ? m.waist : NILA_MASTER_SPEC_DEFAULTS.measurements.waist;
+  const hips = Number.isFinite(m.hips) ? m.hips : NILA_MASTER_SPEC_DEFAULTS.measurements.hips;
+  const thighs = Number.isFinite(m.thighs) ? m.thighs : NILA_MASTER_SPEC_DEFAULTS.measurements.thighs;
+  const glutes = Number.isFinite(m.glutes) ? m.glutes : NILA_MASTER_SPEC_DEFAULTS.measurements.glutes;
+  const bust = Number.isFinite(m.bust) ? m.bust : NILA_MASTER_SPEC_DEFAULTS.measurements.bust;
+  const tone = Number.isFinite(m.tone) ? m.tone : NILA_MASTER_SPEC_DEFAULTS.measurements.tone;
+  const heightScale = Number.isFinite(m.heightScale) ? m.heightScale : 1.0;
+
+  const heightCm = Math.round(165 * heightScale);
+  const waistCm = 62.6 - waist * 5.714;
+  const hipsCm = 96.8 + hips * 10.0 + glutes * 4.286;
+  const bustCm = 92.9 + bust * 10.0;
+  const thighCm = 57.6 + thighs * 8.0;
+  const whr = hipsCm > 1 ? waistCm / hipsCm : 0.60;
+  const weightKg = Math.max(
+    46.0,
+    Math.min(
+      84.0,
+      63.0 * Math.pow(heightScale, 2.2) +
+        (bust - 0.36) * 2.8 +
+        (hips - 0.30) * 4.8 +
+        (thighs - 0.36) * 4.2 +
+        (glutes - 0.42) * 3.8 +
+        (0.28 - waist) * 2.6 +
+        (tone - 0.22) * 1.8
+    )
+  );
+
+  return {
+    heightCm,
+    weightKg,
+    waistCm,
+    hipsCm,
+    bustCm,
+    thighCm,
+    waistIn: waistCm / 2.54,
+    hipsIn: hipsCm / 2.54,
+    bustIn: bustCm / 2.54,
+    thighIn: thighCm / 2.54,
+    whr,
+  };
+}
+
+export function computeExpectedWHR(waist, hips, glutes = NILA_MASTER_SPEC_DEFAULTS.measurements.glutes) {
+  return computeAnthropometricMetrics({ waist, hips, glutes }).whr;
 }
 
 export function validateAndClampBiomechSpec(spec, baseline) {
@@ -41,6 +100,8 @@ export function validateAndClampBiomechSpec(spec, baseline) {
   const warnings = [];
   const out = {
     measurements: { ...baseline.measurements },
+    anat: { ...(baseline.anat || NILA_MASTER_SPEC_DEFAULTS.anat) },
+    detail: { ...(baseline.detail || NILA_MASTER_SPEC_DEFAULTS.detail) },
     optics: { ...baseline.optics },
     physics: { ...baseline.physics },
     state: { ...baseline.state },
@@ -49,7 +110,13 @@ export function validateAndClampBiomechSpec(spec, baseline) {
 
   if (!spec || typeof spec !== "object") {
     errors.push("AI spec payload missing or non-object");
-    return { valid: false, clampedSpec: baseline, errors, warnings, whr: computeExpectedWHR(baseline.measurements.waist, baseline.measurements.hips) };
+    return {
+      valid: false,
+      clampedSpec: baseline,
+      errors,
+      warnings,
+      whr: computeExpectedWHR(baseline.measurements.waist, baseline.measurements.hips, baseline.measurements.glutes),
+    };
   }
 
   const checkGroup = (grpName, boundsMap, srcObj, dstObj) => {
@@ -72,19 +139,23 @@ export function validateAndClampBiomechSpec(spec, baseline) {
   };
 
   checkGroup("measurements", ANTHROPOMETRIC_BOUNDS.measurements, spec.measurements, out.measurements);
+  checkGroup("anat", ANTHROPOMETRIC_BOUNDS.anat, spec.anat, out.anat);
+  checkGroup("detail", ANTHROPOMETRIC_BOUNDS.detail, spec.detail, out.detail);
   checkGroup("optics", ANTHROPOMETRIC_BOUNDS.optics, spec.optics, out.optics);
   checkGroup("physics", ANTHROPOMETRIC_BOUNDS.physics, spec.physics, out.physics);
 
   if (spec.state && typeof spec.state === "object") {
     const validPoses = ["editorial", "walk", "run", "jump", "squat", "kneel", "bend", "stretch180", "armsUp", "armsOut"];
     const validExps = ["shy", "confident", "happy", "tongue", "neutral"];
-    const validLooks = ["skinfit", "bralette_shorts", "bra_leggings", "crop_skirt", "silk_trousers", "overshirt", "bare"];
+    const validLooks = ["skinfit", "bralette_shorts", "bra_leggings", "crop_skirt", "silk_trousers", "overshirt", "none", "bare"];
     if (typeof spec.state.pose === "string" && validPoses.includes(spec.state.pose)) out.state.pose = spec.state.pose;
     if (typeof spec.state.expression === "string" && validExps.includes(spec.state.expression)) out.state.expression = spec.state.expression;
-    if (typeof spec.state.garmentType === "string" && validLooks.includes(spec.state.garmentType)) out.state.garmentType = spec.state.garmentType;
+    if (typeof spec.state.garmentType === "string" && validLooks.includes(spec.state.garmentType)) {
+      out.state.garmentType = spec.state.garmentType === "bare" ? "none" : spec.state.garmentType;
+    }
   }
 
-  const whr = computeExpectedWHR(out.measurements.waist, out.measurements.hips);
+  const whr = computeExpectedWHR(out.measurements.waist, out.measurements.hips, out.measurements.glutes);
   if (whr < ANTHROPOMETRIC_BOUNDS.whrMin || whr > ANTHROPOMETRIC_BOUNDS.whrMax) {
     errors.push(`Computed WHR ${whr.toFixed(2)} outside biological range [${ANTHROPOMETRIC_BOUNDS.whrMin}, ${ANTHROPOMETRIC_BOUNDS.whrMax}]`);
   }
@@ -102,6 +173,8 @@ export function parsePromptDeterministically(promptText, base) {
   const q = (promptText || "").toLowerCase().trim();
   const next = {
     measurements: { ...base.measurements },
+    anat: { ...(base.anat || NILA_MASTER_SPEC_DEFAULTS.anat) },
+    detail: { ...(base.detail || NILA_MASTER_SPEC_DEFAULTS.detail) },
     optics: { ...base.optics },
     physics: { ...base.physics },
     state: { ...base.state },
@@ -109,65 +182,105 @@ export function parsePromptDeterministically(promptText, base) {
     note: "Biomechanical Photophysics Refinement",
   };
 
-  if (q.includes("invalid") || q.includes("rollback") || q.includes("corrupt") || q.includes("NaN")) {
+  if (q.includes("invalid") || q.includes("rollback") || q.includes("corrupt") || q.includes("nan")) {
     next.measurements.waist = 4.2;
     next.measurements.hips = -2.5;
     next.note = "Boundary violation test";
     return next;
   }
 
-  if (q.includes("hyper") || q.includes("real") || q.includes("natural") || q.includes("anglo") || q.includes("dravidian") || q.includes("nila")) {
-    next.measurements = {
-      waist: 0.34,
-      hips: 0.44,
-      thighs: 0.42,
-      glutes: 0.46,
-      bust: 0.28,
-      shoulders: 0.08,
-      tone: 0.56,
-      heightScale: 1.01,
-    };
+  const isMasterSpec =
+    q.includes("38-24-40") ||
+    q.includes("38–24–40") ||
+    q.includes("165") ||
+    q.includes("63 kg") ||
+    q.includes("zahiris") ||
+    q.includes("master") ||
+    q.includes("hyper") ||
+    q.includes("kerala") ||
+    q.includes("anglo") ||
+    q.includes("dravidian") ||
+    q.includes("nila") ||
+    q.includes("gynoid");
+
+  if (isMasterSpec) {
+    next.measurements = { ...NILA_MASTER_SPEC_DEFAULTS.measurements };
+    next.anat = { ...NILA_MASTER_SPEC_DEFAULTS.anat };
+    next.detail = { ...NILA_MASTER_SPEC_DEFAULTS.detail };
     next.optics = {
       ...next.optics,
-      muscleGain: 1.18,
-      skinStretchGain: 1.14,
-      creaseGain: 1.10,
-      veinGain: 0.78,
-      flushGain: 0.96,
-      sss: 0.50,
+      ...NILA_MASTER_SPEC_DEFAULTS.optics,
+      sss: 0.48,
       pores: 1.12,
-      peach: 0.24,
+      peach: 0.22,
       oil: 0.0,
     };
     next.physics = {
       ...next.physics,
-      softness: 1.04,
-      damping: 0.86,
+      softness: 1.08,
+      damping: 0.84,
     };
-    next.note = "Nila Anglo-Dravidian Golden Porcelain + Soft Tissue Equilibrium";
+    next.note = "Nila 38-24-40 (165 cm / 63 kg) Master Anatomical Build";
   }
 
-  if (q.includes("athletic") || q.includes("tone") || q.includes("fit") || q.includes("dancer")) {
+  if (q.includes("nip") || q.includes("areola") || q.includes("pendulum") || q.includes("38d") || q.includes("under-bust") || q.includes("bust fold")) {
+    next.measurements.bust = Math.max(next.measurements.bust, 0.42);
+    next.anat.bustFoldDepth = 1.24;
+    if (!isMasterSpec) next.note = "38D/DD Pendulum, 6cm Areola & Under-Bust Fold";
+  }
+
+  if (q.includes("butt") || q.includes("glute fold") || q.includes("under-butt") || q.includes("glutes")) {
+    next.measurements.glutes = Math.max(next.measurements.glutes, 0.48);
+    next.anat.gluteFoldDepth = 1.24;
+  }
+
+  if (q.includes("stretch mark") || q.includes("striae")) {
+    next.anat.stretchMarks = q.includes("no stretch") || q.includes("zero stretch") ? 0.0 : 1.32;
+  }
+
+  if (q.includes("pore") || q.includes("micro-relief")) {
+    next.detail.poreDepth = 1.36;
+    next.optics.pores = 1.28;
+  }
+
+  if (q.includes("vellus") || q.includes("peach fuzz") || q.includes("body hair") || q.includes("hairs") || q.includes("baby hair")) {
+    next.anat.vellusBodyHair = 1.28;
+    next.optics.peach = 0.28;
+  }
+
+  if (q.includes("humid") || q.includes("frizz") || q.includes("wave") || q.includes("hairs")) {
+    next.detail.humidityFrizz = q.includes("dry") || q.includes("sleek") ? 0.14 : 0.94;
+  }
+
+  if (q.includes("asym") || q.includes("right hip") || q.includes("2–3 mm") || q.includes("2-3 mm") || q.includes("2.5 mm") || q.includes("symmetr")) {
+    next.detail.asymmetryGain = q.includes("symmetr") && !q.includes("asymmetr") ? 0.0 : 1.18;
+  }
+
+  if (q.includes("mole") || q.includes("beauty mark")) {
+    next.detail.moleWeight = 1.22;
+  }
+
+  if (q.includes("athletic") || q.includes("dancer") || (q.includes("toned") && !q.includes("softly toned"))) {
     next.measurements.waist = Math.min(0.68, next.measurements.waist + 0.14);
-    next.measurements.tone = 0.88;
-    next.measurements.thighs = 0.46;
-    next.measurements.glutes = 0.52;
-    next.optics.muscleGain = 1.38;
+    next.measurements.tone = 0.86;
+    next.measurements.thighs = 0.44;
+    next.measurements.glutes = 0.50;
+    next.optics.muscleGain = 1.36;
     next.optics.veinGain = 0.96;
     next.physics.softness = 0.92;
     next.physics.damping = 0.95;
     next.note = "Athletic Toned Muscle & Clavicle Line";
   }
 
-  if (q.includes("curvy") || q.includes("hourglass") || q.includes("slim-thick") || q.includes("soft")) {
-    next.measurements.waist = 0.42;
-    next.measurements.hips = 0.58;
-    next.measurements.thighs = 0.54;
-    next.measurements.glutes = 0.62;
-    next.measurements.bust = 0.38;
+  if (q.includes("curvy") || q.includes("slim-thick") || q.includes("plush") || q.includes("voluptuous")) {
+    next.measurements.waist = Math.max(next.measurements.waist, 0.36);
+    next.measurements.hips = Math.max(next.measurements.hips, 0.48);
+    next.measurements.thighs = Math.max(next.measurements.thighs, 0.48);
+    next.measurements.glutes = Math.max(next.measurements.glutes, 0.56);
+    next.measurements.bust = Math.max(next.measurements.bust, 0.44);
     next.physics.softness = 1.24;
     next.physics.damping = 0.76;
-    next.note = "Slim-Thick Gynoid Hourglass + High-Compliance NatuPy/Havok";
+    next.note = "Slim-Thick Gynoid Hourglass + Soft Tissue Compliance";
   }
 
   if (q.includes("runway") || q.includes("walk") || q.includes("motion")) {
@@ -177,18 +290,20 @@ export function parsePromptDeterministically(promptText, base) {
     next.state.pose = "bend";
   }
 
-  if (q.includes("bare") || q.includes("nude")) {
-    next.state.garmentType = "bare";
-  } else if (q.includes("lounge") || q.includes("bra")) {
+  if (q.includes("bare") || q.includes("nude") || q.includes("anatomical preview")) {
+    next.state.garmentType = "none";
+  } else if (q.includes("lounge") || q.includes("bralette")) {
     next.state.garmentType = "bralette_shorts";
+  } else if (q.includes("skinfit") || q.includes("sports bra")) {
+    next.state.garmentType = "skinfit";
   }
 
   if (q.includes("dewy") || q.includes("sweat") || q.includes("oil")) {
     next.optics.oil = 0.32;
   } else if (q.includes("matte") || q.includes("velvet") || q.includes("porcelain")) {
     next.optics.oil = 0.0;
-    next.optics.sss = 0.52;
-    next.optics.pores = 1.15;
+    next.optics.sss = 0.50;
+    next.optics.pores = Math.max(next.optics.pores, 1.15);
   }
 
   return next;
@@ -220,6 +335,8 @@ export class PuterSculptAgent {
     const skinMat = this._getSkinMat();
     return {
       measurements: { ...biomech.measurements },
+      anat: { ...(biomech.anat || NILA_MASTER_SPEC_DEFAULTS.anat) },
+      detail: { ...(biomech.detail || NILA_MASTER_SPEC_DEFAULTS.detail) },
       optics: {
         muscleGain: biomech.muscleGain,
         skinStretchGain: biomech.skinStretchGain,
@@ -227,7 +344,7 @@ export class PuterSculptAgent {
         veinGain: biomech.veinGain,
         flushGain: biomech.flushGain,
         sss: skinMat?.subSurface?.translucencyIntensity ?? 0.48,
-        pores: skinMat?.bumpTexture?.level ?? 1.05,
+        pores: skinMat?.bumpTexture?.level ?? 1.12,
         peach: skinMat?.sheen?.intensity ?? 0.22,
         oil: skinMat?.clearCoat?.intensity ?? 0.0,
       },
@@ -255,6 +372,9 @@ export class PuterSculptAgent {
     const skinMat = this._getSkinMat();
 
     Object.assign(biomech.measurements, snap.measurements);
+    if (snap.anat && biomech.anat) Object.assign(biomech.anat, snap.anat);
+    if (snap.detail && biomech.detail) Object.assign(biomech.detail, snap.detail);
+
     biomech.muscleGain = snap.optics.muscleGain;
     biomech.skinStretchGain = snap.optics.skinStretchGain;
     biomech.creaseGain = snap.optics.creaseGain;
@@ -308,9 +428,12 @@ export class PuterSculptAgent {
     if (!Number.isFinite(camera?.radius) || camera.radius <= 0.1) {
       return { ok: false, reason: "Camera state became non-finite" };
     }
-    for (const [k, v] of Object.entries(biomech.measurements)) {
-      if (!Number.isFinite(v)) {
-        return { ok: false, reason: `Measurement '${k}' became NaN` };
+    for (const [grpName, grpObj] of [["Measurement", biomech.measurements], ["Anat", biomech.anat], ["Detail", biomech.detail]]) {
+      if (!grpObj) continue;
+      for (const [k, v] of Object.entries(grpObj)) {
+        if (!Number.isFinite(v)) {
+          return { ok: false, reason: `${grpName} '${k}' became NaN` };
+        }
       }
     }
     try {
@@ -392,12 +515,16 @@ export class PuterSculptAgent {
 
   async _queryCloudPuter(promptText, base) {
     if (!this.hasCloudPuterSignedIn()) return null;
+    const m = computeAnthropometricMetrics(base.measurements);
     const schemaHint = [
       "Return ONLY raw JSON (no markdown) tuning Nila biomechanics within anatomical bounds:",
       "measurements: { waist[-0.2..1], hips[-0.2..1], thighs[-0.2..1], glutes[-0.2..1], bust[-0.25..1], shoulders[-0.3..0.8], tone[0..1.25], heightScale[0.92..1.08] }",
+      "anat: { bustFoldDepth[0..1.6], gluteFoldDepth[0..1.6], stretchMarks[0..1.8], vellusBodyHair[0..1.8] }",
+      "detail: { asymmetryGain[0..1.5], humidityFrizz[0..1.5], poreDepth[0.2..2.0], moleWeight[0..1.5] }",
       "optics: { sss[0.05..0.95], pores[0.2..2.2], peach[0..0.8], oil[0..0.65], muscleGain[0..2], skinStretchGain[0..2], veinGain[0..2], flushGain[0..2] }",
       "physics: { softness[0.25..1.85], damping[0.25..1.65] }",
-      `Current WHR=${computeExpectedWHR(base.measurements.waist, base.measurements.hips).toFixed(2)}.`,
+      "state: { pose[editorial|walk|run|jump|squat|kneel|bend|stretch180|armsUp|armsOut], expression[shy|confident|happy|tongue|neutral], garmentType[skinfit|bralette_shorts|bra_leggings|crop_skirt|silk_trousers|overshirt|none] }",
+      `Current: ${m.heightCm} cm, ${m.weightKg.toFixed(1)} kg, Bust ${m.bustIn.toFixed(1)}in / Waist ${m.waistIn.toFixed(1)}in / Hips ${m.hipsIn.toFixed(1)}in (WHR=${m.whr.toFixed(2)}).`,
       `Target instruction: ${promptText}`,
     ].join("\n");
 

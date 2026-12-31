@@ -1,5 +1,6 @@
 import { createBabylonNilaStudio } from "./babylon/babylonStudio.js";
-import { PuterSculptAgent } from "./babylon/puterSculptAgent.js";
+import { NILA_MASTER_SPEC_DEFAULTS } from "./babylon/muscleBiomechanics.js";
+import { computeAnthropometricMetrics, NILA_MASTER_SPEC_PROMPT, PuterSculptAgent } from "./babylon/puterSculptAgent.js";
 
 function syncSliderProgress(input) {
   const min = parseFloat(input.min || "0");
@@ -9,24 +10,21 @@ function syncSliderProgress(input) {
   input.style.setProperty("--slider-progress", `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`);
 }
 
-function updateMeasurementsUI(m) {
-  const waistCm = 62.5 - m.waist * 5.2;
-  const hipsCm = 93.0 + m.hips * 8.0;
-  const bustCm = 86.2 + m.bust * 4.8;
-  const thighCm = 56.5 + m.thighs * 6.0;
-  const heightCm = Math.round(171 * m.heightScale);
-  const whr = waistCm / hipsCm;
-
+function updateMeasurementsUI(m, anat = null) {
+  const metrics = computeAnthropometricMetrics(m);
   const setTxt = (id, text) => {
     const el = document.getElementById(id);
     if (el) el.textContent = text;
   };
-  setTxt("m-waist", `${waistCm.toFixed(1)} cm`);
-  setTxt("m-hips", `${hipsCm.toFixed(1)} cm`);
-  setTxt("m-whr", whr.toFixed(2));
-  setTxt("m-bust", `${bustCm.toFixed(1)} cm`);
-  setTxt("m-thigh", `${thighCm.toFixed(1)} cm`);
-  setTxt("m-height", `${heightCm} cm`);
+  setTxt("m-waist", `${metrics.waistCm.toFixed(1)} cm`);
+  setTxt("m-hips", `${metrics.hipsCm.toFixed(1)} cm`);
+  setTxt("m-whr", metrics.whr.toFixed(2));
+  setTxt("m-bust", `${metrics.bustCm.toFixed(1)} cm`);
+  setTxt("m-thigh", `${metrics.thighCm.toFixed(1)} cm`);
+  setTxt("m-height", `${metrics.heightCm} cm`);
+  setTxt("m-weight", `${metrics.weightKg.toFixed(1)} kg`);
+  setTxt("m-inches", `${Math.round(metrics.bustIn)}–${Math.round(metrics.waistIn)}–${Math.round(metrics.hipsIn)}`);
+  setTxt("ai-mass-chip", `${metrics.weightKg.toFixed(1)} kg · Folds ${(anat?.bustFoldDepth ?? 1.0).toFixed(2)}x · WHR ${metrics.whr.toFixed(2)}`);
 }
 
 async function bootStudio() {
@@ -143,7 +141,7 @@ async function bootStudio() {
         if (nedoEl && t.neckGap) {
           nedoEl.textContent = `Sides ${t.neckGap.sideMm.toFixed(2)} mm · Mid ${t.neckGap.midMm.toFixed(2)} mm`;
         }
-        updateMeasurementsUI(t.measurements);
+        updateMeasurementsUI(t.measurements, studio?.biomech?.anat);
       },
     });
 
@@ -173,6 +171,8 @@ async function bootStudio() {
 
   function syncUIFromStudio() {
     const m = biomech.measurements;
+    const anat = biomech.anat || NILA_MASTER_SPEC_DEFAULTS.anat;
+    const detail = biomech.detail || NILA_MASTER_SPEC_DEFAULTS.detail;
     setSliderVal("s-waist", "o-waist", m.waist);
     setSliderVal("s-hips", "o-hips", m.hips);
     setSliderVal("s-thighs", "o-thighs", m.thighs);
@@ -181,7 +181,14 @@ async function bootStudio() {
     setSliderVal("s-shoulders", "o-shoulders", m.shoulders);
     setSliderVal("s-tone", "o-tone", m.tone);
     setSliderVal("s-height", "o-height", m.heightScale, (v) => `${v.toFixed(2)}x`);
-    updateMeasurementsUI(m);
+    setSliderVal("s-bust-fold", "o-bust-fold", anat.bustFoldDepth);
+    setSliderVal("s-glute-fold", "o-glute-fold", anat.gluteFoldDepth);
+    setSliderVal("s-stretch-marks", "o-stretch-marks", anat.stretchMarks);
+    setSliderVal("s-vellus-hair", "o-vellus-hair", anat.vellusBodyHair);
+    setSliderVal("s-asymmetry", "o-asymmetry", detail.asymmetryGain);
+    setSliderVal("s-humidity-frizz", "o-humidity-frizz", detail.humidityFrizz);
+    setSliderVal("s-pore-depth", "o-pore-depth", detail.poreDepth);
+    updateMeasurementsUI(m, anat);
 
     setSliderVal("p-muscle-gain", "op-muscle-gain", biomech.muscleGain, (v) => `${v.toFixed(2)}x`);
     setSliderVal("p-stretch-gain", "op-stretch-gain", biomech.skinStretchGain, (v) => `${v.toFixed(2)}x`);
@@ -360,6 +367,13 @@ async function bootStudio() {
   bindRange("s-shoulders", "o-shoulders", (v) => { biomech.measurements.shoulders = v; });
   bindRange("s-tone", "o-tone", (v) => { biomech.measurements.tone = v; });
   bindRange("s-height", "o-height", (v) => { biomech.measurements.heightScale = v; }, (v) => `${v.toFixed(2)}x`);
+  bindRange("s-bust-fold", "o-bust-fold", (v) => { if (biomech.anat) biomech.anat.bustFoldDepth = v; });
+  bindRange("s-glute-fold", "o-glute-fold", (v) => { if (biomech.anat) biomech.anat.gluteFoldDepth = v; });
+  bindRange("s-stretch-marks", "o-stretch-marks", (v) => { if (biomech.anat) biomech.anat.stretchMarks = v; });
+  bindRange("s-vellus-hair", "o-vellus-hair", (v) => { if (biomech.anat) biomech.anat.vellusBodyHair = v; });
+  bindRange("s-asymmetry", "o-asymmetry", (v) => { if (biomech.detail) biomech.detail.asymmetryGain = v; });
+  bindRange("s-humidity-frizz", "o-humidity-frizz", (v) => { if (biomech.detail) biomech.detail.humidityFrizz = v; });
+  bindRange("s-pore-depth", "o-pore-depth", (v) => { if (biomech.detail) biomech.detail.poreDepth = v; });
 
   // Facial Expressions & Manual Rig
   document.querySelectorAll("[data-exp]").forEach((btn) => {
@@ -414,8 +428,10 @@ async function bootStudio() {
   const btnAiSculpt = document.getElementById("btn-ai-sculpt");
   document.querySelectorAll("[data-aisculpt]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const prompt = btn.getAttribute("data-aisculpt") || "";
+      const rawAttr = btn.getAttribute("data-aisculpt") || "";
+      const prompt = rawAttr === "master-spec" ? NILA_MASTER_SPEC_PROMPT : rawAttr;
       if (aiPromptInput) aiPromptInput.value = prompt;
+      document.querySelectorAll("[data-aisculpt]").forEach((b) => b.classList.toggle("is-active", b === btn));
       await sculptAgent.runAutoSculpt(prompt);
     });
   });
@@ -423,10 +439,10 @@ async function bootStudio() {
     btnAiSculpt.disabled = true;
     btnAiSculpt.textContent = "Sculpting…";
     try {
-      await sculptAgent.runAutoSculpt(aiPromptInput?.value || "");
+      await sculptAgent.runAutoSculpt(aiPromptInput?.value || NILA_MASTER_SPEC_PROMPT);
     } finally {
       btnAiSculpt.disabled = false;
-      btnAiSculpt.textContent = "Auto-Sculpt";
+      btnAiSculpt.textContent = "Execute AI Sculpt Command";
     }
   });
   document.getElementById("btn-ai-commit")?.addEventListener("click", () => {
@@ -450,7 +466,7 @@ async function bootStudio() {
   });
   bindRange("p-pores", "op-pores", (v) => {
     if (skinMat?.bumpTexture) skinMat.bumpTexture.level = v;
-    if (skinMat?.detailMap) skinMat.detailMap.bumpLevel = v * 0.38;
+    if (biomech.detail) biomech.detail.poreDepth = Math.max(0.2, Math.min(2.0, v * 0.94));
   });
   bindRange("p-peach", "op-peach", (v) => {
     if (skinMat?.sheen) skinMat.sheen.intensity = v;
@@ -495,8 +511,8 @@ async function bootStudio() {
 
   // Reset Button
   document.getElementById("btn-reset-studio")?.addEventListener("click", () => {
-    biomech.pose = "editorial";
-    biomech.expression = "shy";
+    biomech.pose = NILA_MASTER_SPEC_DEFAULTS.pose;
+    biomech.expression = NILA_MASTER_SPEC_DEFAULTS.expression;
     biomech.turntable = false;
     biomech.turntableAngle = 0;
     biomech.manualFace = { jawOpen: null, tongueOut: null, smile: null };
@@ -509,9 +525,14 @@ async function bootStudio() {
       hipBendR: 0, kneeR: 0, ankleR: 0, toeR: 0,
       fingerCurl: 0.14,
     });
-    Object.assign(biomech.measurements, {
-      waist: 0.25, hips: 0.35, thighs: 0.35, glutes: 0.35, bust: 0.25, shoulders: 0.0, tone: 0.45, heightScale: 1.0,
-    });
+    Object.assign(biomech.measurements, NILA_MASTER_SPEC_DEFAULTS.measurements);
+    if (biomech.anat) Object.assign(biomech.anat, NILA_MASTER_SPEC_DEFAULTS.anat);
+    if (biomech.detail) Object.assign(biomech.detail, NILA_MASTER_SPEC_DEFAULTS.detail);
+    biomech.muscleGain = NILA_MASTER_SPEC_DEFAULTS.optics.muscleGain;
+    biomech.skinStretchGain = NILA_MASTER_SPEC_DEFAULTS.optics.skinStretchGain;
+    biomech.veinGain = NILA_MASTER_SPEC_DEFAULTS.optics.veinGain;
+    biomech.creaseGain = NILA_MASTER_SPEC_DEFAULTS.optics.creaseGain;
+    biomech.flushGain = NILA_MASTER_SPEC_DEFAULTS.optics.flushGain;
     wardrobe.swatchColor("charcoal");
     wardrobe.setPrintMode("ribbed");
     wardrobe.setLook("skinfit");
@@ -544,6 +565,8 @@ async function bootStudio() {
     document.querySelectorAll("[data-gesture]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-gesture") === "pull"));
     syncUIFromStudio();
   });
+
+  syncUIFromStudio();
 }
 
 bootStudio();

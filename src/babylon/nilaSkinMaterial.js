@@ -166,9 +166,12 @@ const SHARED_GLSL_VERT_BODY = /* glsl */ `
   if (uNilaOptics.x >= 1.5) {
     float hairEnv = smoothstep(1.50, 0.98, restP.y) * 0.65;
     float breeze = sin(uNilaHair.w * 2.2 + restP.y * 5.0 + restP.x * 10.0) * 0.004 * hairEnv;
-    worldPos.x += (uNilaHair.x * hairEnv + breeze);
+    float frizzEnv = uNilaDetail.y * 0.0055 * smoothstep(1.58, 1.15, restP.y);
+    float frizzX = sin(restP.y * 28.0 + restP.x * 65.0 + uNilaHair.w * 0.45) * frizzEnv;
+    float frizzZ = cos(restP.y * 23.0 - restP.x * 52.0) * frizzEnv * 0.85;
+    worldPos.x += (uNilaHair.x * hairEnv + breeze + frizzX);
     worldPos.y += uNilaHair.y * hairEnv;
-    worldPos.z += (uNilaHair.z * hairEnv + cos(uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv);
+    worldPos.z += (uNilaHair.z * hairEnv + cos(uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv + frizzZ);
     touchDisp = vec3(0.0);
     havokDisp = vec3(0.0);
   }
@@ -288,10 +291,13 @@ const SHARED_WGSL_VERT_BODY = /* wgsl */ `
   if (uniforms.uNilaOptics.x >= 1.5) {
     let hairEnv: f32 = smoothstep(1.50, 0.98, restP.y) * 0.65;
     let breeze: f32 = sin(uniforms.uNilaHair.w * 2.2 + restP.y * 5.0 + restP.x * 10.0) * 0.004 * hairEnv;
+    let frizzEnv: f32 = uniforms.uNilaDetail.y * 0.0055 * smoothstep(1.58, 1.15, restP.y);
+    let frizzX: f32 = sin(restP.y * 28.0 + restP.x * 65.0 + uniforms.uNilaHair.w * 0.45) * frizzEnv;
+    let frizzZ: f32 = cos(restP.y * 23.0 - restP.x * 52.0) * frizzEnv * 0.85;
     hDisp = vec3f(
-      uniforms.uNilaHair.x * hairEnv + breeze,
+      uniforms.uNilaHair.x * hairEnv + breeze + frizzX,
       uniforms.uNilaHair.y * hairEnv,
-      uniforms.uNilaHair.z * hairEnv + cos(uniforms.uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv
+      uniforms.uNilaHair.z * hairEnv + cos(uniforms.uNilaHair.w * 1.7 + restP.y * 4.2) * 0.003 * hairEnv + frizzZ
     );
   }
   worldPos = vec4f(worldPos.xyz + hDisp, worldPos.w);
@@ -364,6 +370,21 @@ const SHARED_GLSL_FRAG_BEFORE_LIGHTS = /* glsl */ `
     float foldShadow = crease * mix(0.03, 0.11, foldWave) * uNilaZones.w;
     surfaceAlbedo *= (1.0 - clamp(foldShadow, 0.0, 0.22));
     surfaceAlbedo *= mix(vec3(1.0), vec3(1.04, 0.99, 0.97), clamp(stretch * 0.45, 0.0, 0.45));
+
+    // Anatomical under-bust & under-glute gravity crescent folds + silvery stretch marks
+    float ubC = 1.142 + 0.018 * pow((absX - 0.072) / 0.060, 2.0);
+    float ubF = exp(-0.5 * pow((vNilaLocal.y - ubC) / 0.0075, 2.0)) * smoothstep(0.022, 0.036, absX) * (1.0 - smoothstep(0.115, 0.148, absX)) * smoothstep(0.068, 0.125, vNilaLocal.z);
+    float gfC = 0.764 + 0.020 * pow((absX - 0.092) / 0.075, 2.0);
+    float gfF = exp(-0.5 * pow((vNilaLocal.y - gfC) / 0.009, 2.0)) * smoothstep(0.016, 0.032, absX) * (1.0 - smoothstep(0.130, 0.168, absX)) * smoothstep(-0.025, -0.088, vNilaLocal.z);
+    float foldDelta = clamp((uNilaAnat.x - 1.0) * ubF * 0.22 + (uNilaAnat.y - 1.0) * gfF * 0.26, -0.18, 0.24);
+    surfaceAlbedo *= (1.0 - foldDelta);
+
+    float smZone = smoothstep(0.115, 0.165, absX) * (1.0 - smoothstep(0.185, 0.220, absX)) * exp(-0.5 * pow((vNilaLocal.y - 0.795) / 0.085, 2.0)) * 0.8 + exp(-0.5 * pow((absX - 0.095) / 0.032, 2.0)) * exp(-0.5 * pow((vNilaLocal.y - 1.168) / 0.022, 2.0)) * smoothstep(0.085, 0.145, vNilaLocal.z) * 0.5;
+    float smRib = max(0.0, sin(vNilaLocal.x * 430.0 + vNilaLocal.y * 95.0) - 0.80) / 0.20;
+    surfaceAlbedo = mix(surfaceAlbedo, vec3(0.84, 0.77, 0.74), clamp(smZone * smRib * max(0.0, uNilaAnat.z - 0.5) * 0.16, 0.0, 0.18));
+
+    float poreMicro = sin(vNilaLocal.x * 1650.0) * cos(vNilaLocal.y * 1650.0) * 0.008 * clamp(uNilaDetail.z - 0.6, 0.0, 1.0);
+    surfaceAlbedo *= (1.0 + poreMicro);
 
     // Underband & boyshort compression flush marks
     float bandUnder = exp(-0.5 * pow((vNilaLocal.y - 1.132) / 0.008, 2.0)) * step(absX, 0.16);
@@ -477,8 +498,9 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
     float ndlKey = dot(nW, normalize(vec3(0.45, 0.65, 0.61)));
     float scatterBand = exp(-pow(ndlKey / 0.26, 2.0)) * smoothstep(-0.45, 0.25, ndlKey);
     float vellusRim = pow(1.0 - ndv, 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    float vellusGain = clamp(uNilaAnat.w, 0.0, 1.8);
     finalColor.rgb += finalColor.rgb * vec3(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * vNilaTissue.x);
-    finalColor.rgb += vec3(0.036, 0.028, 0.022) * vellusRim;
+    finalColor.rgb += vec3(0.036, 0.028, 0.022) * vellusRim * vellusGain;
     #endif
   } else if (uNilaOptics.x >= 1.5) {
     #ifdef NORMAL
@@ -486,7 +508,8 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
     vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
     float hairRim = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.6);
     float backDot = clamp(dot(nW, normalize(vec3(-0.28, 0.58, -0.76))), 0.0, 1.0);
-    finalColor.rgb += vec3(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot);
+    float humidityGlow = 0.85 + 0.55 * clamp(uNilaDetail.y, 0.0, 1.5);
+    finalColor.rgb += vec3(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow;
     #endif
   }
 `;
@@ -538,6 +561,21 @@ const SHARED_WGSL_FRAG_BEFORE_LIGHTS = /* wgsl */ `
     let foldShadow: f32 = crease * mix(0.03, 0.11, foldWave) * uniforms.uNilaZones.w;
     surfaceAlbedo = surfaceAlbedo * (1.0 - clamp(foldShadow, 0.0, 0.22));
     surfaceAlbedo = surfaceAlbedo * mix(vec3f(1.0), vec3f(1.04, 0.99, 0.97), clamp(stretch * 0.45, 0.0, 0.45));
+
+    // Anatomical under-bust & under-glute gravity crescent folds + silvery stretch marks
+    let ubC: f32 = 1.142 + 0.018 * pow((absX - 0.072) / 0.060, 2.0);
+    let ubF: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - ubC) / 0.0075, 2.0)) * smoothstep(0.022, 0.036, absX) * (1.0 - smoothstep(0.115, 0.148, absX)) * smoothstep(0.068, 0.125, fragmentInputs.vNilaLocal.z);
+    let gfC: f32 = 0.764 + 0.020 * pow((absX - 0.092) / 0.075, 2.0);
+    let gfF: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - gfC) / 0.009, 2.0)) * smoothstep(0.016, 0.032, absX) * (1.0 - smoothstep(0.130, 0.168, absX)) * smoothstep(-0.025, -0.088, fragmentInputs.vNilaLocal.z);
+    let foldDelta: f32 = clamp((uniforms.uNilaAnat.x - 1.0) * ubF * 0.22 + (uniforms.uNilaAnat.y - 1.0) * gfF * 0.26, -0.18, 0.24);
+    surfaceAlbedo = surfaceAlbedo * (1.0 - foldDelta);
+
+    let smZone: f32 = smoothstep(0.115, 0.165, absX) * (1.0 - smoothstep(0.185, 0.220, absX)) * exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 0.795) / 0.085, 2.0)) * 0.8 + exp(-0.5 * pow((absX - 0.095) / 0.032, 2.0)) * exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 1.168) / 0.022, 2.0)) * smoothstep(0.085, 0.145, fragmentInputs.vNilaLocal.z) * 0.5;
+    let smRib: f32 = max(0.0, sin(fragmentInputs.vNilaLocal.x * 430.0 + fragmentInputs.vNilaLocal.y * 95.0) - 0.80) / 0.20;
+    surfaceAlbedo = mix(surfaceAlbedo, vec3f(0.84, 0.77, 0.74), clamp(smZone * smRib * max(0.0, uniforms.uNilaAnat.z - 0.5) * 0.16, 0.0, 0.18));
+
+    let poreMicro: f32 = sin(fragmentInputs.vNilaLocal.x * 1650.0) * cos(fragmentInputs.vNilaLocal.y * 1650.0) * 0.008 * clamp(uniforms.uNilaDetail.z - 0.6, 0.0, 1.0);
+    surfaceAlbedo = surfaceAlbedo * (1.0 + poreMicro);
 
     let bandUnder: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 1.132) / 0.008, 2.0)) * step(absX, 0.16);
     let bandWaist: f32 = exp(-0.5 * pow((fragmentInputs.vNilaLocal.y - 0.980) / 0.009, 2.0)) * step(absX, 0.17);
@@ -654,7 +692,8 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
     let ndlKey: f32 = dot(nW, normalize(vec3f(0.45, 0.65, 0.61)));
     let scatterBand: f32 = exp(-pow(ndlKey / 0.26, 2.0)) * smoothstep(-0.45, 0.25, ndlKey);
     let vellusRim: f32 = pow(1.0 - ndv, 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3f(-0.35, 0.55, -0.75))), 0.0, 1.0));
-    let sRgb: vec3f = finalColor.rgb + finalColor.rgb * vec3f(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * fragmentInputs.vNilaTissue.x) + vec3f(0.036, 0.028, 0.022) * vellusRim;
+    let vellusGain: f32 = clamp(uniforms.uNilaAnat.w, 0.0, 1.8);
+    let sRgb: vec3f = finalColor.rgb + finalColor.rgb * vec3f(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * fragmentInputs.vNilaTissue.x) + vec3f(0.036, 0.028, 0.022) * vellusRim * vellusGain;
     finalColor = vec4f(sRgb, finalColor.a);
     #endif
   } else if (uniforms.uNilaOptics.x >= 1.5) {
@@ -663,7 +702,8 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
     let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
     let hairRim: f32 = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.6);
     let backDot: f32 = clamp(dot(nW, normalize(vec3f(-0.28, 0.58, -0.76))), 0.0, 1.0);
-    finalColor = vec4f(finalColor.rgb + vec3f(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot), finalColor.a);
+    let humidityGlow: f32 = 0.85 + 0.55 * clamp(uniforms.uNilaDetail.y, 0.0, 1.5);
+    finalColor = vec4f(finalColor.rgb + vec3f(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow, finalColor.a);
     #endif
   }
 #endif
@@ -713,6 +753,8 @@ export class NilaSkinBiomechPlugin extends MaterialPluginBase {
         { name: "uNilaMarkPos", size: 4, type: "vec4" },
         { name: "uNilaMarkVal", size: 4, type: "vec4" },
         { name: "uNilaHair", size: 4, type: "vec4" },
+        { name: "uNilaAnat", size: 4, type: "vec4" },
+        { name: "uNilaDetail", size: 4, type: "vec4" },
       ],
     };
   }
@@ -739,6 +781,8 @@ export class NilaSkinBiomechPlugin extends MaterialPluginBase {
     uniformBuffer.updateVector4("uNilaMarkPos", s.markPos);
     uniformBuffer.updateVector4("uNilaMarkVal", s.markVal);
     uniformBuffer.updateVector4("uNilaHair", s.hair);
+    uniformBuffer.updateVector4("uNilaAnat", s.anat);
+    uniformBuffer.updateVector4("uNilaDetail", s.detail);
   }
 
   getCustomCode(shaderType, shaderLanguage = ShaderLanguage.GLSL) {
@@ -807,6 +851,8 @@ export function createBiomechUniformState() {
     markPos: new Vector4(0.0, 1.15, 0.25, 0.08),
     markVal: new Vector4(0.0, 0.0, 0.0, 0.0),
     hair: new Vector4(0.0, 0.0, 0.0, 0.0),
+    anat: new Vector4(1.0, 1.0, 0.95, 0.95),
+    detail: new Vector4(1.0, 0.35, 1.0, 1.0),
     bandCompression: 0.72,
     elasticity: 1.0,
     time: 0,
@@ -835,6 +881,8 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
   const detailTex = createSkinDetailTexture(scene);
   const byName = new Map();
   const attachedPlugins = [];
+  const skinMaterials = [];
+  if (uniformState) uniformState._skinMaterials = skinMaterials;
 
   for (const mesh of meshes) {
     if (mesh.name) byName.set(mesh.name, mesh);
@@ -850,12 +898,12 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       mat.useAmbientOcclusionFromMetallicTextureRed = true;
       mat.useRoughnessFromMetallicTextureGreen = true;
       mat.ambientTextureStrength = 0.42;
-      if (mat.bumpTexture) mat.bumpTexture.level = 1.05;
+      if (mat.bumpTexture) mat.bumpTexture.level = 1.12;
 
       mat.detailMap.isEnabled = true;
       mat.detailMap.texture = detailTex;
       mat.detailMap.diffuseBlendLevel = 0.10;
-      mat.detailMap.bumpLevel = 0.34;
+      mat.detailMap.bumpLevel = 0.42;
       mat.detailMap.roughnessBlendLevel = 0.24;
 
       mat.subSurface.isTranslucencyEnabled = true;
@@ -884,6 +932,7 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       mat.clearCoat.roughness = 0.28;
       mat.clearCoat.indexOfRefraction = 1.42;
 
+      skinMaterials.push(mat);
       if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
         attachedPlugins.push(new NilaSkinBiomechPlugin(mat, uniformState, false));
       }

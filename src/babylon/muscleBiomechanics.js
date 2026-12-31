@@ -286,6 +286,40 @@ const POSE_LIBRARY = {
   },
 };
 
+export const NILA_MASTER_SPEC_DEFAULTS = {
+  pose: "editorial",
+  expression: "shy",
+  measurements: {
+    waist: 0.28,
+    hips: 0.30,
+    thighs: 0.36,
+    glutes: 0.42,
+    bust: 0.36,
+    shoulders: 0.0,
+    tone: 0.22,
+    heightScale: 1.0,
+  },
+  anat: {
+    bustFoldDepth: 1.0,
+    gluteFoldDepth: 1.0,
+    stretchMarks: 0.95,
+    vellusBodyHair: 0.95,
+  },
+  detail: {
+    asymmetryGain: 1.0,
+    humidityFrizz: 0.35,
+    poreDepth: 1.05,
+    moleWeight: 1.0,
+  },
+  optics: {
+    muscleGain: 1.05,
+    skinStretchGain: 1.10,
+    veinGain: 0.85,
+    creaseGain: 1.05,
+    flushGain: 0.90,
+  },
+};
+
 export class NilaBiomechanicsController {
   constructor(skeleton, skinnedMeshes, uniformState) {
     this.skeleton = skeleton;
@@ -323,28 +357,21 @@ export class NilaBiomechanicsController {
     this._captureRestPose();
 
     // Interactive state
-    this.pose = "editorial";
+    this.pose = NILA_MASTER_SPEC_DEFAULTS.pose;
     this.motionSpeed = 1.0;
     this.turntable = false;
     this.turntableAngle = 0;
-    this.expression = "shy";
-    this.muscleGain = 1.15;
-    this.skinStretchGain = 1.10;
-    this.veinGain = 0.85;
-    this.creaseGain = 1.05;
-    this.flushGain = 0.90;
+    this.expression = NILA_MASTER_SPEC_DEFAULTS.expression;
+    this.muscleGain = NILA_MASTER_SPEC_DEFAULTS.optics.muscleGain;
+    this.skinStretchGain = NILA_MASTER_SPEC_DEFAULTS.optics.skinStretchGain;
+    this.veinGain = NILA_MASTER_SPEC_DEFAULTS.optics.veinGain;
+    this.creaseGain = NILA_MASTER_SPEC_DEFAULTS.optics.creaseGain;
+    this.flushGain = NILA_MASTER_SPEC_DEFAULTS.optics.flushGain;
 
     this.garmentType = "skinfit";
-    this.measurements = {
-      waist: 0.25,
-      hips: 0.35,
-      thighs: 0.35,
-      glutes: 0.35,
-      bust: 0.25,
-      shoulders: 0.0,
-      tone: 0.45,
-      heightScale: 1.0,
-    };
+    this.measurements = { ...NILA_MASTER_SPEC_DEFAULTS.measurements };
+    this.anat = { ...NILA_MASTER_SPEC_DEFAULTS.anat };
+    this.detail = { ...NILA_MASTER_SPEC_DEFAULTS.detail };
 
     this.manualJoints = {
       headPitch: 0,
@@ -706,6 +733,8 @@ export class NilaBiomechanicsController {
 
   _updateBodyMeasurementsAndFit() {
     const m = this.measurements;
+    const anat = this.anat || {};
+    const detail = this.detail || {};
     this.setMorph("body_waist_pinch", m.waist);
     this.setMorph("body_hip_width", m.hips);
     this.setMorph("body_thigh_fullness", m.thighs);
@@ -716,6 +745,8 @@ export class NilaBiomechanicsController {
 
     // Garment soft-tissue compression/lift aligned with NatuPy 534.21 rest support ("none" / "bra" / "sports" / "bikini")
     const bendLean = this.pose === "bend" ? 0.55 : this.pose === "squat" ? 0.18 : 0.0;
+    const bustFoldGain = 0.72 + 0.28 * (anat.bustFoldDepth ?? 1.0);
+    const gluteFoldGain = 0.76 + 0.24 * (anat.gluteFoldDepth ?? 1.0);
     let sportsBraLift = 0.0;
     let normalBraDrop = 0.0;
     let leggingsLift = 0.0;
@@ -725,26 +756,26 @@ export class NilaBiomechanicsController {
 
     if (this.garmentType === "bare" || this.garmentType === "none") {
       sportsBraLift = 0.0;
-      normalBraDrop = 0.62 + bendLean * 0.48;
+      normalBraDrop = Math.min(1.42, (0.64 + bendLean * 0.48) * bustFoldGain);
       leggingsLift = 0.0;
-      shortsFold = 0.0;
+      shortsFold = Math.max(0.0, ((anat.gluteFoldDepth ?? 1.0) - 1.0) * 0.42);
       waistbandIndent = 0.0;
       bandShader = 0.0;
     } else if (this.garmentType === "skinfit" || this.garmentType === "bra_leggings" || this.garmentType === "overshirt") {
-      sportsBraLift = 0.88 - bendLean * 0.10;
+      sportsBraLift = 0.94 - bendLean * 0.08;
       leggingsLift = this.garmentType === "bra_leggings" ? 0.92 : 0.42;
-      shortsFold = this.garmentType === "bra_leggings" ? 0.0 : 0.46;
+      shortsFold = this.garmentType === "bra_leggings" ? 0.0 : 0.46 * gluteFoldGain;
       waistbandIndent = 0.72;
       bandShader = 0.82;
     } else if (this.garmentType === "bralette_shorts") {
-      sportsBraLift = 0.22;
-      normalBraDrop = 0.44 + bendLean * 0.30;
-      shortsFold = 0.78;
+      sportsBraLift = 0.24;
+      normalBraDrop = (0.44 + bendLean * 0.30) * bustFoldGain;
+      shortsFold = 0.78 * gluteFoldGain;
       waistbandIndent = 0.48;
       bandShader = 0.45;
     } else if (this.garmentType === "crop_skirt" || this.garmentType === "silk_trousers") {
-      sportsBraLift = 0.48;
-      normalBraDrop = 0.20 + bendLean * 0.22;
+      sportsBraLift = 0.50;
+      normalBraDrop = (0.20 + bendLean * 0.22) * bustFoldGain;
       waistbandIndent = 0.65;
       bandShader = 0.55;
     }
@@ -755,6 +786,16 @@ export class NilaBiomechanicsController {
     this.setMorph("phys_shorts_glute_fold", shortsFold);
     this.setMorph("phys_waistband_indent", waistbandIndent);
     this.uniformState.bandCompression = bandShader;
+
+    const skinMats = this.uniformState._skinMaterials;
+    if (skinMats && skinMats.length) {
+      const targetBump = Math.max(0.06, Math.min(1.2, 0.22 + 0.20 * (detail.poreDepth ?? 1.0)));
+      for (const mat of skinMats) {
+        if (mat.detailMap && Math.abs(mat.detailMap.bumpLevel - targetBump) > 0.005) {
+          mat.detailMap.bumpLevel = targetBump;
+        }
+      }
+    }
 
     if (this.rootNode) {
       this.rootNode.scaling.set(m.heightScale, m.heightScale, m.heightScale);
@@ -790,8 +831,14 @@ export class NilaBiomechanicsController {
       boneTargets.set(name, arr);
     };
 
-    // Subtle organic standing weight-shift & vestibular head stabilization
+    // Subtle organic standing weight-shift, right-hip ~2-3mm elevation asymmetry & vestibular head stabilization
     const isStaticStance = this.pose === "editorial" || this.pose === "armsUp" || this.pose === "armsOut";
+    const asym = Math.max(0.0, Math.min(1.5, this.detail?.asymmetryGain ?? 1.0));
+    if (isStaticStance && asym > 0.01) {
+      addOffset("mixamorigHips", 0.004 * asym, 0.0, -0.012 * asym);
+      addOffset("mixamorigSpine", -0.003 * asym, 0.0, 0.009 * asym);
+      addOffset("mixamorigLeftShoulder", 0.0, 0.0, -0.006 * asym);
+    }
     if (life.enabled && life.weightShift && isStaticStance) {
       const swayX = Math.sin(elapsed * 0.72);
       const swayZ = Math.sin(elapsed * 0.36 + 0.8);
@@ -953,11 +1000,12 @@ export class NilaBiomechanicsController {
 
     const g = Math.min(1.25, this.muscleGain);
     const sGain = Math.min(1.25, this.skinStretchGain);
+    const toneMix = 0.42 + 0.58 * Math.min(1.2, Math.max(0.0, this.measurements.tone));
     this.setMorph("phys_muscle_biceps_l", smoothAct("bicepsL", rawBicepsL) * g);
     this.setMorph("phys_muscle_biceps_r", smoothAct("bicepsR", rawBicepsR) * g);
     this.setMorph("phys_muscle_triceps", smoothAct("triceps", rawTriceps) * g);
     this.setMorph("phys_muscle_delts", smoothAct("delts", rawDelts) * g);
-    this.setMorph("phys_muscle_core", smoothAct("core", rawCore) * g);
+    this.setMorph("phys_muscle_core", smoothAct("core", rawCore) * g * toneMix);
     this.setMorph("phys_muscle_glutes", smoothAct("glutes", rawGlutes) * g);
     this.setMorph("phys_muscle_quads_l", smoothAct("quadsL", rawQuadsL) * g);
     this.setMorph("phys_muscle_quads_r", smoothAct("quadsR", rawQuadsR) * g);
@@ -984,6 +1032,22 @@ export class NilaBiomechanicsController {
       neckBend * this.creaseGain,
       this.creaseGain
     );
+    if (this.uniformState.anat) {
+      this.uniformState.anat.set(
+        this.anat.bustFoldDepth,
+        this.anat.gluteFoldDepth,
+        this.anat.stretchMarks,
+        this.anat.vellusBodyHair
+      );
+    }
+    if (this.uniformState.detail) {
+      this.uniformState.detail.set(
+        this.detail.asymmetryGain,
+        this.detail.humidityFrizz,
+        this.detail.poreDepth,
+        this.detail.moleWeight
+      );
+    }
     this.uniformState.time = elapsed;
     this.uniformState.optics.z = elapsed;
     this.uniformState.optics.y = this.uniformState.bandCompression;
