@@ -3,6 +3,7 @@ import {
   ArcRotateCamera,
   Color3,
   Color4,
+  ColorCurves,
   Constants,
   CubeMapToSphericalPolynomialTools,
   DefaultRenderingPipeline,
@@ -11,9 +12,11 @@ import {
   HemisphericLight,
   ImageProcessingConfiguration,
   MeshBuilder,
+  ParticleSystem,
   PBRMaterial,
   PhysicsViewer,
   RawCubeTexture,
+  RawTexture,
   Scene,
   SceneLoader,
   ShadowGenerator,
@@ -40,6 +43,105 @@ const CAMERA_PRESETS = {
   face: { alpha: Math.PI * 0.5 + 0.08, beta: 1.46, radius: 0.60, target: [0, 1.52, 0.03] },
   hips: { alpha: 0.42, beta: 1.49, radius: 1.24, target: [0, 0.83, 0] },
 };
+
+const LIGHTING_VFX_PRESETS = {
+  gta6: {
+    label: "GTA-6 Cinema",
+    keyIntensity: 2.68,
+    keyColor: [1.0, 0.945, 0.875],
+    rimIntensity: 2.50,
+    rimColor: [0.80, 0.89, 1.0],
+    fillIntensity: 0.66,
+    fillColor: [0.82, 0.88, 0.98],
+    hemiIntensity: 0.40,
+    exposure: 1.18,
+    contrast: 1.18,
+    curvesWarm: 16,
+    shadowsDensity: 22,
+  },
+  golden_hour: {
+    label: "Golden Hour",
+    keyIntensity: 2.95,
+    keyColor: [1.0, 0.83, 0.64],
+    rimIntensity: 2.75,
+    rimColor: [1.0, 0.86, 0.68],
+    fillIntensity: 0.58,
+    fillColor: [0.88, 0.78, 0.74],
+    hemiIntensity: 0.44,
+    exposure: 1.22,
+    contrast: 1.16,
+    curvesWarm: 38,
+    shadowsDensity: 18,
+  },
+  editorial: {
+    label: "Editorial Studio",
+    keyIntensity: 2.55,
+    keyColor: [1.0, 0.97, 0.94],
+    rimIntensity: 2.25,
+    rimColor: [0.86, 0.92, 1.0],
+    fillIntensity: 0.64,
+    fillColor: [0.88, 0.92, 0.98],
+    hemiIntensity: 0.40,
+    exposure: 1.14,
+    contrast: 1.14,
+    curvesWarm: 6,
+    shadowsDensity: 12,
+  },
+  rain_neon: {
+    label: "Monsoon Neon",
+    keyIntensity: 2.24,
+    keyColor: [0.78, 0.92, 1.0],
+    rimIntensity: 2.95,
+    rimColor: [0.96, 0.55, 0.94],
+    fillIntensity: 0.72,
+    fillColor: [0.48, 0.74, 0.98],
+    hemiIntensity: 0.34,
+    exposure: 1.16,
+    contrast: 1.24,
+    curvesWarm: -16,
+    shadowsDensity: 30,
+  },
+};
+
+function createAtmosphericDust(scene) {
+  const size = 32;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5) / size - 0.5;
+      const dy = (y + 0.5) / size - 0.5;
+      const dist = Math.hypot(dx, dy) * 2.0;
+      const glow = Math.max(0, Math.pow(Math.max(0, 1 - dist), 2.2));
+      const idx = (y * size + x) * 4;
+      data[idx + 0] = 255;
+      data[idx + 1] = 242;
+      data[idx + 2] = 228;
+      data[idx + 3] = Math.round(glow * 255);
+    }
+  }
+  const tex = RawTexture.CreateRGBATexture(data, size, size, scene, false, false, Texture.BILINEAR_SAMPLINGMODE);
+  tex.hasAlpha = true;
+  const ps = new ParticleSystem("AtelierDust", 72, scene);
+  ps.particleTexture = tex;
+  ps.emitter = new Vector3(0, 0.95, 0);
+  ps.minEmitBox = new Vector3(-0.75, -0.75, -0.65);
+  ps.maxEmitBox = new Vector3(0.75, 0.95, 0.65);
+  ps.color1 = new Color4(1.0, 0.92, 0.80, 0.14);
+  ps.color2 = new Color4(0.84, 0.92, 1.0, 0.12);
+  ps.colorDead = new Color4(0.9, 0.9, 1.0, 0.0);
+  ps.minSize = 0.004;
+  ps.maxSize = 0.012;
+  ps.minLifeTime = 4.5;
+  ps.maxLifeTime = 8.5;
+  ps.emitRate = 8;
+  ps.minEmitPower = 0.015;
+  ps.maxEmitPower = 0.055;
+  ps.direction1 = new Vector3(-0.04, 0.08, -0.04);
+  ps.direction2 = new Vector3(0.04, 0.18, 0.04);
+  ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+  ps.start();
+  return ps;
+}
 
 /**
  * Generates an instant offline 6-face Studio Softbox IBL CubeTexture (zero external CDN calls),
@@ -251,22 +353,51 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     isSoftwareWebGpu = false;
   }
 
+  const isTouchDevice =
+    typeof window !== "undefined" &&
+    ((navigator?.maxTouchPoints || 0) > 0 || window.innerWidth <= 960);
+  const rawDpr = typeof window !== "undefined" ? (window.devicePixelRatio || 1) : 1;
+  const clampedDpr = Math.min(rawDpr, isTouchDevice ? 1.35 : 1.75);
+  const clampedScale = 1 / Math.max(1, clampedDpr);
+  if (rawDpr - clampedDpr > 0.05) {
+    try {
+      engine.setHardwareScalingLevel(clampedScale);
+    } catch {
+      // ignore hardware scaling error on exotic drivers
+    }
+  }
+
   const isSoftwareGpu = isSoftwareWebGpu || /SwiftShader|llvmpipe|Software|Microsoft Basic Render/i.test(backendName);
   const enableHighEffects = forcePrePass || !isSoftwareGpu;
-  const allowMultiMrtPrePass = enableHighEffects && (!isWebGpu || colorBytesLimit >= 48);
+  // Babylon 9 WebGPU silently produces blank frames when MSAA HDR DefaultRenderingPipeline or MRT SSAO2 PrePass is active;
+  // on WebGPU rely on native hardware MSAA + WGSL NilaSkinBiomechPlugin dermal subsurface & ACES image processing.
+  const allowMultiMrtPrePass = enableHighEffects && !isWebGpu;
+  const allowPostPipeline = enableHighEffects && !isWebGpu;
   const scene = new Scene(engine);
   scene.useRightHandedSystem = true;
   // Sculpted Atelier charcoal studio backdrop for maximum skin SSS luminosity, hair rim halo & editorial depth
   scene.clearColor = new Color4(0.105, 0.098, 0.108, 1.0);
   scene.ambientColor = new Color3(0.08, 0.072, 0.068);
+  const colorCurves = new ColorCurves();
+  colorCurves.globalHue = 22;
+  colorCurves.globalSaturation = 16;
+  colorCurves.highlightsHue = 32;
+  colorCurves.highlightsSaturation = 16;
+  colorCurves.highlightsExposure = 18;
+  colorCurves.shadowsHue = 215;
+  colorCurves.shadowsSaturation = 14;
+  colorCurves.shadowsDensity = 22;
+
   scene.imageProcessingConfiguration.toneMappingEnabled = true;
   scene.imageProcessingConfiguration.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_ACES;
-  scene.imageProcessingConfiguration.exposure = 1.14;
-  scene.imageProcessingConfiguration.contrast = 1.14;
+  scene.imageProcessingConfiguration.exposure = LIGHTING_VFX_PRESETS.gta6.exposure;
+  scene.imageProcessingConfiguration.contrast = LIGHTING_VFX_PRESETS.gta6.contrast;
+  scene.imageProcessingConfiguration.colorCurvesEnabled = true;
+  scene.imageProcessingConfiguration.colorCurves = colorCurves;
 
   // Instant local high-contrast PBR IBL studio softbox cube (zero CDN requests)
   scene.environmentTexture = createStudioEnvironmentCube(scene);
-  scene.environmentIntensity = 0.62;
+  scene.environmentIntensity = 0.66;
 
   // Create studio camera facing +Z front face smoothly in RHS
   const pInit = CAMERA_PRESETS.front;
@@ -290,35 +421,37 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   camera.attachControl(canvas, true);
 
   const hemi = new HemisphericLight("StudioHemi", new Vector3(0, 1, 0.25), scene);
-  hemi.intensity = 0.38;
+  hemi.intensity = LIGHTING_VFX_PRESETS.gta6.hemiIntensity;
   hemi.diffuse = new Color3(0.92, 0.94, 0.98);
   hemi.groundColor = new Color3(0.36, 0.26, 0.22);
 
   const keyLight = new DirectionalLight("KeySoftbox", new Vector3(-0.42, -0.62, -0.78).normalize(), scene);
   keyLight.position = new Vector3(1.5, 2.55, 2.05);
-  keyLight.intensity = 2.55;
-  keyLight.diffuse = new Color3(1.0, 0.945, 0.875);
+  keyLight.intensity = LIGHTING_VFX_PRESETS.gta6.keyIntensity;
+  keyLight.diffuse = new Color3(...LIGHTING_VFX_PRESETS.gta6.keyColor);
 
   const rimLight = new DirectionalLight("RimHalo", new Vector3(0.48, -0.32, 0.82).normalize(), scene);
   rimLight.position = new Vector3(-1.35, 2.35, -2.0);
-  rimLight.intensity = 2.25;
-  rimLight.diffuse = new Color3(0.84, 0.90, 1.0);
+  rimLight.intensity = LIGHTING_VFX_PRESETS.gta6.rimIntensity;
+  rimLight.diffuse = new Color3(...LIGHTING_VFX_PRESETS.gta6.rimColor);
 
   const fillLight = new DirectionalLight("CoolSideFill", new Vector3(0.75, -0.18, -0.45).normalize(), scene);
   fillLight.position = new Vector3(-1.6, 1.5, 1.1);
-  fillLight.intensity = 0.62;
-  fillLight.diffuse = new Color3(0.82, 0.88, 0.98);
+  fillLight.intensity = LIGHTING_VFX_PRESETS.gta6.fillIntensity;
+  fillLight.diffuse = new Color3(...LIGHTING_VFX_PRESETS.gta6.fillColor);
 
   const catchLight = new SpotLight(
     "EyeCatchlight",
     new Vector3(0.16, 1.69, 1.25),
     new Vector3(-0.11, -0.12, -1.0).normalize(),
     Math.PI * 0.28,
-    6,
+    8,
     scene
   );
-  catchLight.intensity = 0.95;
+  catchLight.intensity = 0.36;
   catchLight.diffuse = new Color3(1.0, 0.98, 0.96);
+
+  const dustParticles = enableHighEffects ? createAtmosphericDust(scene) : null;
 
   const shadowGen = new ShadowGenerator(enableHighEffects ? 2048 : 1024, keyLight);
   shadowGen.usePercentageCloserFiltering = enableHighEffects;
@@ -338,16 +471,16 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   plinth.receiveShadows = true;
   plinth.isPickable = false;
 
-  // Full MSAA/Bloom on GPU (or forced PrePass test); lean crisp AA on SwiftShader CPU fallback
-  if (enableHighEffects) {
+  // Full MSAA/Bloom/SSAO2 on WebGL2 GPUs; WebGPU uses native hardware MSAA + direct ACES + WGSL SSS (zero MRT blank screen)
+  if (allowPostPipeline) {
     try {
       const pipeline = new DefaultRenderingPipeline("StudioPipeline", true, scene, [camera]);
       pipeline.samples = 4;
       pipeline.fxaaEnabled = true;
       pipeline.bloomEnabled = true;
-      pipeline.bloomThreshold = 0.90;
-      pipeline.bloomWeight = 0.12;
-      pipeline.bloomKernel = 36;
+      pipeline.bloomThreshold = 0.88;
+      pipeline.bloomWeight = 0.14;
+      pipeline.bloomKernel = 40;
     } catch {
       // Ignore pipeline init failure on restricted drivers
     }
@@ -377,13 +510,34 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
   const modelRootUrl = new URL(`${assetBase}models/`, document.baseURI).href;
   const natupyUrl = new URL(`${assetBase}physics/natupy_534.json`, document.baseURI).href;
 
-  const [result, natupyBundle] = await Promise.all([
-    SceneLoader.ImportMeshAsync("", modelRootUrl, "nila.glb", scene, (evt) => {
-      if (evt.lengthComputable && evt.total > 0) {
-        const pct = 20 + Math.round((evt.loaded / evt.total) * 58);
-        onProgress?.(pct, "Downloading 4K skin maps, central heterochromia & skinfit layer...");
+  const loadMeshWithRetry = async (maxAttempts = 3) => {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await SceneLoader.ImportMeshAsync("", modelRootUrl, "nila.glb", scene, (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            const pct = 20 + Math.round((evt.loaded / evt.total) * 58);
+            const mbDone = (evt.loaded / 1048576).toFixed(1);
+            const mbTotal = (evt.total / 1048576).toFixed(1);
+            onProgress?.(
+              pct,
+              `Downloading Nila 4K body (${mbDone} / ${mbTotal} MB${attempt > 1 ? ` · retry ${attempt}` : ""})…`
+            );
+          }
+        });
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          onProgress?.(22, `Network hiccup loading model — retrying (${attempt}/${maxAttempts})…`);
+          await new Promise((r) => setTimeout(r, 700 * attempt));
+        }
       }
-    }),
+    }
+    throw lastErr || new Error("Failed to download Nila GLB asset");
+  };
+
+  const [result, natupyBundle] = await Promise.all([
+    loadMeshWithRetry(3),
     fetch(natupyUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
 
@@ -644,14 +798,122 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     scene.render();
   });
 
-  const onResize = () => engine.resize();
+  const onResize = () => {
+    engine.resize();
+    if (rawDpr - clampedDpr > 0.05) {
+      try {
+        engine.setHardwareScalingLevel(clampedScale);
+      } catch {
+        // ignore scaling error
+      }
+    }
+  };
   window.addEventListener("resize", onResize);
+
+  const onContextLost = (ev) => {
+    ev?.preventDefault?.();
+    console.warn("[NilaStudio] WebGL context lost — waiting for restore or safe reload.");
+  };
+  canvas.addEventListener("webglcontextlost", onContextLost);
+
+  let watchdogTimer = null;
 
   onProgress?.(100, "Babylon Studio & Havok Physics Ready");
 
   const skinMat = matInfo.byName.get("Fitted body")?.material || null;
   let oilGlowActive = false;
   let backdropMode = "atelier";
+  const graphicsProfile = {
+    lightingPreset: "gta6",
+    exposure: LIGHTING_VFX_PRESETS.gta6.exposure,
+    contrast: LIGHTING_VFX_PRESETS.gta6.contrast,
+    keyIntensity: LIGHTING_VFX_PRESETS.gta6.keyIntensity,
+    rimIntensity: LIGHTING_VFX_PRESETS.gta6.rimIntensity,
+    hairGloss: 0.86,
+    eyeWetness: 0.24,
+    skinRoughness: skinMat?.roughness ?? 0.72,
+    skinCoat: skinMat?.clearCoat?.intensity ?? 0.06,
+    particlesEnabled: Boolean(dustParticles),
+  };
+
+  const setLightingPreset = (presetKey = "gta6") => {
+    const key = presetKey in LIGHTING_VFX_PRESETS ? presetKey : "gta6";
+    const p = LIGHTING_VFX_PRESETS[key];
+    graphicsProfile.lightingPreset = key;
+    graphicsProfile.exposure = p.exposure;
+    graphicsProfile.contrast = p.contrast;
+    graphicsProfile.keyIntensity = p.keyIntensity;
+    graphicsProfile.rimIntensity = p.rimIntensity;
+
+    keyLight.intensity = p.keyIntensity;
+    keyLight.diffuse = new Color3(...p.keyColor);
+    rimLight.intensity = p.rimIntensity;
+    rimLight.diffuse = new Color3(...p.rimColor);
+    fillLight.intensity = p.fillIntensity;
+    fillLight.diffuse = new Color3(...p.fillColor);
+    hemi.intensity = backdropMode === "gallery" ? p.hemiIntensity + 0.16 : p.hemiIntensity;
+
+    scene.imageProcessingConfiguration.exposure = p.exposure;
+    scene.imageProcessingConfiguration.contrast = p.contrast;
+    if (colorCurves) {
+      colorCurves.globalHue = p.curvesWarm >= 0 ? 22 : 210;
+      colorCurves.globalSaturation = Math.abs(p.curvesWarm);
+      colorCurves.highlightsHue = p.curvesWarm >= 0 ? 32 : 200;
+      colorCurves.highlightsSaturation = Math.min(40, Math.abs(p.curvesWarm));
+      colorCurves.shadowsDensity = p.shadowsDensity;
+    }
+    return key;
+  };
+
+  const applyGraphicsProfile = (patch = {}) => {
+    if (!patch || typeof patch !== "object") return { ...graphicsProfile };
+    if (typeof patch.lightingPreset === "string" && patch.lightingPreset !== graphicsProfile.lightingPreset) {
+      setLightingPreset(patch.lightingPreset);
+    }
+    if (Number.isFinite(patch.exposure)) {
+      graphicsProfile.exposure = Math.max(0.72, Math.min(1.75, patch.exposure));
+      scene.imageProcessingConfiguration.exposure = graphicsProfile.exposure;
+    }
+    if (Number.isFinite(patch.contrast)) {
+      graphicsProfile.contrast = Math.max(0.80, Math.min(1.60, patch.contrast));
+      scene.imageProcessingConfiguration.contrast = graphicsProfile.contrast;
+    }
+    if (Number.isFinite(patch.keyIntensity)) {
+      graphicsProfile.keyIntensity = Math.max(0.8, Math.min(4.5, patch.keyIntensity));
+      keyLight.intensity = graphicsProfile.keyIntensity;
+    }
+    if (Number.isFinite(patch.rimIntensity)) {
+      graphicsProfile.rimIntensity = Math.max(0.4, Math.min(4.5, patch.rimIntensity));
+      rimLight.intensity = graphicsProfile.rimIntensity;
+    }
+    if (Number.isFinite(patch.hairGloss)) {
+      graphicsProfile.hairGloss = Math.max(0.25, Math.min(1.60, patch.hairGloss));
+      if (uniformState.optics) uniformState.optics.w = graphicsProfile.hairGloss / 0.86;
+      for (const hm of matInfo.hairMaterials || []) {
+        if (hm.anisotropy) hm.anisotropy.intensity = Math.min(1.0, 0.45 + graphicsProfile.hairGloss * 0.25);
+      }
+    }
+    if (Number.isFinite(patch.eyeWetness)) {
+      graphicsProfile.eyeWetness = Math.max(0.08, Math.min(0.80, patch.eyeWetness));
+      for (const em of matInfo.eyeMaterials || []) {
+        if (em.clearCoat) em.clearCoat.intensity = graphicsProfile.eyeWetness;
+      }
+    }
+    if (Number.isFinite(patch.skinRoughness) && skinMat) {
+      graphicsProfile.skinRoughness = Math.max(0.35, Math.min(0.95, patch.skinRoughness));
+      skinMat.roughness = graphicsProfile.skinRoughness;
+    }
+    if (Number.isFinite(patch.skinCoat) && skinMat?.clearCoat) {
+      graphicsProfile.skinCoat = Math.max(0.0, Math.min(0.65, patch.skinCoat));
+      skinMat.clearCoat.intensity = graphicsProfile.skinCoat;
+    }
+    if (typeof patch.particlesEnabled === "boolean" && dustParticles) {
+      graphicsProfile.particlesEnabled = patch.particlesEnabled;
+      if (patch.particlesEnabled) dustParticles.start();
+      else dustParticles.stop();
+    }
+    return { ...graphicsProfile };
+  };
 
   return {
     engine,
@@ -664,6 +926,9 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     matInfo,
     uniformState,
     setCameraView,
+    setLightingPreset,
+    applyGraphicsProfile,
+    getGraphicsProfile: () => ({ ...graphicsProfile }),
     setLookMode: (mode) => {
       uniformState.setLookMode(mode);
     },
@@ -679,8 +944,8 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
         scene.clearColor = new Color4(0.105, 0.098, 0.108, 1.0);
         scene.ambientColor = new Color3(0.08, 0.072, 0.068);
         plinthMat.albedoColor = new Color3(0.15, 0.142, 0.155);
-        hemi.intensity = 0.38;
-        scene.environmentIntensity = 0.62;
+        hemi.intensity = LIGHTING_VFX_PRESETS[graphicsProfile.lightingPreset]?.hemiIntensity ?? 0.40;
+        scene.environmentIntensity = 0.66;
       }
       return backdropMode;
     },
@@ -688,11 +953,12 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
       oilGlowActive = Boolean(on);
       if (uniformState.markVal) uniformState.markVal.y = oilGlowActive ? 1.0 : 0.0;
       if (skinMat?.clearCoat) {
-        skinMat.clearCoat.intensity = oilGlowActive ? 0.46 : 0.0;
-        skinMat.clearCoat.roughness = oilGlowActive ? 0.14 : 0.38;
+        skinMat.clearCoat.intensity = oilGlowActive ? 0.42 : 0.06;
+        skinMat.clearCoat.roughness = oilGlowActive ? 0.14 : 0.30;
       }
+      graphicsProfile.skinCoat = oilGlowActive ? 0.42 : 0.06;
       if (skinMat?.bumpTexture) {
-        skinMat.bumpTexture.level = oilGlowActive ? 1.38 : 1.05;
+        skinMat.bumpTexture.level = oilGlowActive ? 1.42 : 1.20;
       }
       return oilGlowActive;
     },
@@ -717,7 +983,10 @@ export async function createBabylonNilaStudio(canvas, hooks = {}) {
     toggleInspector,
     togglePhysicsDebug,
     dispose: () => {
+      if (watchdogTimer) clearTimeout(watchdogTimer);
+      dustParticles?.dispose();
       window.removeEventListener("resize", onResize);
+      canvas.removeEventListener("webglcontextlost", onContextLost);
       inspectorToken?.dispose();
       scene.dispose();
       engine.dispose();

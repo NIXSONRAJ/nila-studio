@@ -411,6 +411,10 @@ export class NilaBiomechanicsController {
       tongueOut: null,
       smile: null,
     };
+    this._speechVisemes = null;
+    this._speechActive = false;
+    this._speechHeadPitch = 0;
+    this._speechHeadYaw = 0;
 
     // Smoothed live physiological channels
     this.activations = {
@@ -495,6 +499,13 @@ export class NilaBiomechanicsController {
       Object.assign(this.behavioralLife, partial);
     }
     return { ...this.behavioralLife };
+  }
+
+  setSpeechVisemes(visemes, headNodPitch = 0, headNodYaw = 0, active = false) {
+    this._speechVisemes = visemes || null;
+    this._speechHeadPitch = Number.isFinite(headNodPitch) ? headNodPitch : 0;
+    this._speechHeadYaw = Number.isFinite(headNodYaw) ? headNodYaw : 0;
+    this._speechActive = Boolean(active);
   }
 
   getJointMap() {
@@ -695,17 +706,28 @@ export class NilaBiomechanicsController {
       this._gazeCurr.pitch += (0 - this._gazeCurr.pitch) * gRate;
     }
 
-    // Apply all facial targets cleanly (preserving preset + manual overrides + subtle breathing aliveness)
+    // Apply all facial targets cleanly (preserving preset + manual overrides + live speech lip-sync visemes)
     const microWarmth = life.enabled ? 0.015 * Math.sin(t * 0.9) : 0;
+    const sv = this._speechVisemes;
     const arkitFaceKeys = [
       "mouthSmileLeft", "mouthSmileRight", "cheekSquintLeft", "cheekSquintRight",
       "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight",
       "browInnerUp", "browOuterUpLeft", "browDownRight",
-      "mouthPucker", "mouthFunnel", "jawOpen", "tongueOut",
+      "mouthPucker", "mouthFunnel", "mouthPressLeft", "mouthPressRight",
+      "mouthStretchLeft", "mouthStretchRight", "mouthLowerDownLeft", "mouthLowerDownRight",
+      "mouthUpperUpLeft", "mouthUpperUpRight", "mouthRollLower", "mouthRollUpper",
+      "jawOpen", "tongueOut",
     ];
     for (const k of arkitFaceKeys) {
       let val = preset[k] || 0;
       if (k === "browInnerUp") val += Math.max(0, microWarmth);
+      if (sv && typeof sv[k] === "number" && sv[k] > 0.002) {
+        if (k === "jawOpen" || k === "mouthFunnel" || k === "mouthPucker" || k === "mouthPressLeft" || k === "mouthPressRight" || k === "mouthRollLower" || k === "mouthRollUpper" || k === "tongueOut") {
+          val = Math.max(val, sv[k]);
+        } else {
+          val = Math.min(1.0, val + sv[k] * 0.85);
+        }
+      }
       if (k === "jawOpen" && this.manualFace.jawOpen !== null) val = this.manualFace.jawOpen;
       if (k === "tongueOut" && this.manualFace.tongueOut !== null) val = this.manualFace.tongueOut;
       if ((k === "mouthSmileLeft" || k === "mouthSmileRight") && this.manualFace.smile !== null) {
@@ -850,7 +872,10 @@ export class NilaBiomechanicsController {
       addOffset("mixamorigRightFoot", swayZ * 0.012, 0, -swayZ * 0.008);
     }
 
-    addOffset("mixamorigHead", mj.headPitch, mj.headYaw, 0);
+    const spPitch = this._speechHeadPitch || 0;
+    const spYaw = this._speechHeadYaw || 0;
+    addOffset("mixamorigNeck", spPitch * 0.42, spYaw * 0.42, 0);
+    addOffset("mixamorigHead", mj.headPitch + spPitch, mj.headYaw + spYaw, 0);
     addOffset("mixamorigSpine", mj.spineFlex * 0.5, 0, 0);
     addOffset("mixamorigSpine1", mj.spineFlex * 0.5, 0, 0);
     addOffset("mixamorigSpine2", -breathPhase * 0.025, 0, 0);

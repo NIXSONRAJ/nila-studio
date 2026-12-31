@@ -125,6 +125,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                val originHost = request.origin?.host
+                if (originHost == "appassets.androidplatform.net") {
+                    runOnUiThread { request.grant(request.resources) }
+                } else {
+                    super.onPermissionRequest(request)
+                }
+            }
+
             override fun onConsoleMessage(cm: ConsoleMessage): Boolean {
                 if (cm.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                     Log.e("NilaWeb", "${cm.sourceId()}:${cm.lineNumber()} ${cm.message()}")

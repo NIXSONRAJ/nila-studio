@@ -4,6 +4,7 @@ import {
   RawTexture,
   ShaderLanguage,
   Texture,
+  Vector2,
   Vector4,
 } from "@babylonjs/core";
 
@@ -536,21 +537,37 @@ const SHARED_GLSL_FRAG_BEFORE_FRAGCOLOR = /* glsl */ `
     vec3 nW = normalize(normalW + vec3(0.0, 0.0005, 0.0));
     vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
     float ndv = clamp(dot(nW, vW), 0.0, 1.0);
-    float ndlKey = dot(nW, normalize(vec3(0.45, 0.65, 0.61)));
-    float scatterBand = exp(-nilaSq(ndlKey / 0.26)) * smoothstep(-0.45, 0.25, ndlKey);
-    float vellusRim = pow(max(1e-5, 1.0 - ndv), 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    vec3 keyDir = normalize(vec3(0.45, 0.65, 0.61));
+    float ndlKey = dot(nW, keyDir);
+    float scatterBand = exp(-nilaSq(ndlKey / 0.28)) * smoothstep(-0.48, 0.28, ndlKey);
+    float warmWrap = smoothstep(-0.52, 0.22, ndlKey) * (1.0 - smoothstep(0.08, 0.55, ndlKey));
+    float vellusRim = pow(max(1e-5, 1.0 - ndv), 3.1) * (0.52 + 0.48 * clamp(dot(nW, normalize(vec3(-0.35, 0.55, -0.75))), 0.0, 1.0));
     float vellusGain = clamp(uNilaAnat.w, 0.0, 1.8);
-    finalColor.rgb += finalColor.rgb * vec3(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * vNilaTissue.x);
-    finalColor.rgb += vec3(0.036, 0.028, 0.022) * vellusRim * vellusGain;
+    float compW = 0.45 + 0.55 * vNilaTissue.x;
+    finalColor.rgb += finalColor.rgb * (vec3(0.21, 0.052, 0.028) * scatterBand + vec3(0.09, 0.036, 0.015) * warmWrap) * compW;
+    finalColor.rgb += vec3(0.042, 0.033, 0.026) * vellusRim * vellusGain;
     #endif
   } else if (uNilaOptics.x >= 1.5) {
     #ifdef NORMAL
     vec3 nW = normalize(normalW + vec3(0.0, 0.0005, 0.0));
     vec3 vW = normalize(vEyePosition.xyz - vPositionW + vec3(0.0, 0.0, 0.0005));
-    float hairRim = pow(max(1e-5, 1.0 - clamp(dot(nW, vW), 0.0, 1.0)), 3.6);
+    vec3 keyDir = normalize(vec3(0.45, 0.65, 0.61));
+    vec3 hairT = normalize(cross(nW, vec3(0.98, 0.14, 0.12)) + vec3(0.0, 1.0, 0.0) * 0.18);
+    vec3 hVec = normalize(vW + keyDir);
+    vec3 hShift1 = normalize(hVec + nW * 0.08);
+    vec3 hShift2 = normalize(hVec - nW * 0.14);
+    float td1 = clamp(dot(hairT, hShift1), -0.99, 0.99);
+    float td2 = clamp(dot(hairT, hShift2), -0.99, 0.99);
+    float sinTH1 = sqrt(max(1e-4, 1.0 - td1 * td1));
+    float sinTH2 = sqrt(max(1e-4, 1.0 - td2 * td2));
+    float glossGain = clamp(uNilaOptics.w, 0.25, 1.6);
+    float primarySpec = pow(max(1e-5, sinTH1), 28.0) * 0.14 * glossGain;
+    float secondarySpec = pow(max(1e-5, sinTH2), 12.0) * 0.065 * glossGain;
+    float hairRim = pow(max(1e-5, 1.0 - clamp(dot(nW, vW), 0.0, 1.0)), 3.3);
     float backDot = clamp(dot(nW, normalize(vec3(-0.28, 0.58, -0.76))), 0.0, 1.0);
-    float humidityGlow = 0.85 + 0.55 * clamp(uNilaDetail.y, 0.0, 1.5);
-    finalColor.rgb += vec3(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow;
+    float humidityGlow = 0.85 + 0.58 * clamp(uNilaDetail.y, 0.0, 1.5);
+    finalColor.rgb += vec3(0.11, 0.11, 0.13) * primarySpec + vec3(0.09, 0.055, 0.036) * secondarySpec;
+    finalColor.rgb += vec3(0.038, 0.028, 0.022) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow;
     #endif
   }
 `;
@@ -747,21 +764,37 @@ const SHARED_WGSL_FRAG_BEFORE_FRAGCOLOR = /* wgsl */ `
     let nW: vec3f = normalize(normalW + vec3f(0.0, 0.0005, 0.0));
     let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
     let ndv: f32 = clamp(dot(nW, vW), 0.0, 1.0);
-    let ndlKey: f32 = dot(nW, normalize(vec3f(0.45, 0.65, 0.61)));
-    let scatterBand: f32 = exp(-nilaSqW(ndlKey / 0.26)) * smoothstep(-0.45, 0.25, ndlKey);
-    let vellusRim: f32 = pow(max(1e-5, 1.0 - ndv), 3.2) * (0.55 + 0.45 * clamp(dot(nW, normalize(vec3f(-0.35, 0.55, -0.75))), 0.0, 1.0));
+    let keyDir: vec3f = normalize(vec3f(0.45, 0.65, 0.61));
+    let ndlKey: f32 = dot(nW, keyDir);
+    let scatterBand: f32 = exp(-nilaSqW(ndlKey / 0.28)) * smoothstep(-0.48, 0.28, ndlKey);
+    let warmWrap: f32 = smoothstep(-0.52, 0.22, ndlKey) * (1.0 - smoothstep(0.08, 0.55, ndlKey));
+    let vellusRim: f32 = pow(max(1e-5, 1.0 - ndv), 3.1) * (0.52 + 0.48 * clamp(dot(nW, normalize(vec3f(-0.35, 0.55, -0.75))), 0.0, 1.0));
     let vellusGain: f32 = clamp(uniforms.uNilaAnat.w, 0.0, 1.8);
-    let sRgb: vec3f = finalColor.rgb + finalColor.rgb * vec3f(0.18, 0.045, 0.025) * scatterBand * (0.40 + 0.60 * fragmentInputs.vNilaTissue.x) + vec3f(0.036, 0.028, 0.022) * vellusRim * vellusGain;
+    let compW: f32 = 0.45 + 0.55 * fragmentInputs.vNilaTissue.x;
+    let sRgb: vec3f = finalColor.rgb + finalColor.rgb * (vec3f(0.21, 0.052, 0.028) * scatterBand + vec3f(0.09, 0.036, 0.015) * warmWrap) * compW + vec3f(0.042, 0.033, 0.026) * vellusRim * vellusGain;
     finalColor = vec4f(sRgb, finalColor.a);
     #endif
   } else if (uniforms.uNilaOptics.x >= 1.5) {
     #ifdef NORMAL
     let nW: vec3f = normalize(normalW + vec3f(0.0, 0.0005, 0.0));
     let vW: vec3f = normalize(scene.vEyePosition.xyz - fragmentInputs.vPositionW + vec3f(0.0, 0.0, 0.0005));
-    let hairRim: f32 = pow(max(1e-5, 1.0 - clamp(dot(nW, vW), 0.0, 1.0)), 3.6);
+    let keyDir: vec3f = normalize(vec3f(0.45, 0.65, 0.61));
+    let hairT: vec3f = normalize(cross(nW, vec3f(0.98, 0.14, 0.12)) + vec3f(0.0, 1.0, 0.0) * 0.18);
+    let hVec: vec3f = normalize(vW + keyDir);
+    let hShift1: vec3f = normalize(hVec + nW * 0.08);
+    let hShift2: vec3f = normalize(hVec - nW * 0.14);
+    let td1: f32 = clamp(dot(hairT, hShift1), -0.99, 0.99);
+    let td2: f32 = clamp(dot(hairT, hShift2), -0.99, 0.99);
+    let sinTH1: f32 = sqrt(max(1e-4, 1.0 - td1 * td1));
+    let sinTH2: f32 = sqrt(max(1e-4, 1.0 - td2 * td2));
+    let glossGain: f32 = clamp(uniforms.uNilaOptics.w, 0.25, 1.6);
+    let primarySpec: f32 = pow(max(1e-5, sinTH1), 28.0) * 0.14 * glossGain;
+    let secondarySpec: f32 = pow(max(1e-5, sinTH2), 12.0) * 0.065 * glossGain;
+    let hairRim: f32 = pow(max(1e-5, 1.0 - clamp(dot(nW, vW), 0.0, 1.0)), 3.3);
     let backDot: f32 = clamp(dot(nW, normalize(vec3f(-0.28, 0.58, -0.76))), 0.0, 1.0);
-    let humidityGlow: f32 = 0.85 + 0.55 * clamp(uniforms.uNilaDetail.y, 0.0, 1.5);
-    finalColor = vec4f(finalColor.rgb + vec3f(0.030, 0.020, 0.015) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow, finalColor.a);
+    let humidityGlow: f32 = 0.85 + 0.58 * clamp(uniforms.uNilaDetail.y, 0.0, 1.5);
+    let hCol: vec3f = finalColor.rgb + vec3f(0.11, 0.11, 0.13) * primarySpec + vec3f(0.09, 0.055, 0.036) * secondarySpec + vec3f(0.038, 0.028, 0.022) * hairRim * (0.35 + 0.65 * backDot) * humidityGlow;
+    finalColor = vec4f(hCol, finalColor.a);
     #endif
   }
 #endif
@@ -941,6 +974,9 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
   const byName = new Map();
   const attachedPlugins = [];
   const skinMaterials = [];
+  const eyeMaterials = [];
+  const hairMaterials = [];
+  const lashMeshes = [];
   if (uniformState) uniformState._skinMaterials = skinMaterials;
 
   for (const mesh of meshes) {
@@ -953,32 +989,33 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
 
     if (mName.includes("character surface") || meshName === "fitted body") {
       mat.metallic = 0.0;
-      mat.roughness = 0.96;
+      mat.roughness = 0.72;
+      mat.specularIntensity = 0.44;
       mat.useAmbientOcclusionFromMetallicTextureRed = true;
       mat.useRoughnessFromMetallicTextureGreen = true;
-      mat.ambientTextureStrength = 0.42;
-      if (mat.bumpTexture) mat.bumpTexture.level = 1.12;
+      mat.ambientTextureStrength = 0.44;
+      if (mat.bumpTexture) mat.bumpTexture.level = 1.20;
 
       mat.detailMap.isEnabled = true;
       mat.detailMap.texture = detailTex;
-      mat.detailMap.diffuseBlendLevel = 0.10;
-      mat.detailMap.bumpLevel = 0.42;
-      mat.detailMap.roughnessBlendLevel = 0.24;
+      mat.detailMap.diffuseBlendLevel = 0.12;
+      mat.detailMap.bumpLevel = 0.48;
+      mat.detailMap.roughnessBlendLevel = 0.34;
 
       mat.subSurface.isTranslucencyEnabled = true;
-      mat.subSurface.translucencyIntensity = 0.48;
-      mat.subSurface.diffusionDistance = new Color3(0.46, 0.15, 0.08);
-      mat.subSurface.tintColor = new Color3(0.92, 0.36, 0.24);
+      mat.subSurface.translucencyIntensity = 0.56;
+      mat.subSurface.diffusionDistance = new Color3(0.52, 0.18, 0.09);
+      mat.subSurface.tintColor = new Color3(0.94, 0.38, 0.25);
       mat.subSurface.useAlbedoToTintTranslucency = true;
-      mat.subSurface.minimumThickness = 0.14;
-      mat.subSurface.maximumThickness = 1.68;
+      mat.subSurface.minimumThickness = 0.12;
+      mat.subSurface.maximumThickness = 1.72;
       if (enablePrePass) {
         try {
           const ssCfg = typeof scene.enableSubSurfaceForPrePass === "function" ? scene.enableSubSurfaceForPrePass() : null;
           if (ssCfg) {
             ssCfg.metersPerUnit = 1.0;
             mat.subSurface.isScatteringEnabled = true;
-            mat.subSurface.scatteringDiffusionProfile = new Color3(0.46, 0.15, 0.08);
+            mat.subSurface.scatteringDiffusionProfile = new Color3(0.52, 0.18, 0.09);
           }
         } catch (err) {
           console.warn("[NilaSkinMaterial] PrePass subsurface skipped:", err);
@@ -986,13 +1023,13 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       }
 
       mat.sheen.isEnabled = true;
-      mat.sheen.intensity = 0.22;
-      mat.sheen.color = new Color3(1.0, 0.90, 0.82);
-      mat.sheen.roughness = 0.68;
+      mat.sheen.intensity = 0.26;
+      mat.sheen.color = new Color3(1.0, 0.91, 0.83);
+      mat.sheen.roughness = 0.58;
 
       mat.clearCoat.isEnabled = true;
-      mat.clearCoat.intensity = 0.0;
-      mat.clearCoat.roughness = 0.28;
+      mat.clearCoat.intensity = 0.06;
+      mat.clearCoat.roughness = 0.30;
       mat.clearCoat.indexOfRefraction = 1.42;
 
       skinMaterials.push(mat);
@@ -1002,40 +1039,47 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
       mesh.receiveShadows = true;
     } else if (mName.includes("skinfit")) {
       mat.metallic = 0.0;
-      mat.roughness = 0.92;
+      mat.roughness = 0.86;
       mat.useAmbientOcclusionFromMetallicTextureRed = true;
       mat.useRoughnessFromMetallicTextureGreen = true;
       mat.backFaceCulling = false;
       mat.sheen.isEnabled = true;
-      mat.sheen.intensity = 0.36;
+      mat.sheen.intensity = 0.42;
       mat.sheen.color = new Color3(0.24, 0.22, 0.28);
-      mat.sheen.roughness = 0.72;
+      mat.sheen.roughness = 0.68;
       if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
         attachedPlugins.push(new NilaSkinBiomechPlugin(mat, uniformState, true));
       }
       mesh.receiveShadows = true;
     } else if (mName.includes("cornea") || mName.includes("iris")) {
       mat.metallic = 0.0;
-      mat.roughness = 0.08;
-      mat.environmentIntensity = 0.44;
-      mat.emissiveColor = new Color3(0.055, 0.055, 0.062);
+      mat.roughness = 0.14;
+      mat.specularIntensity = 0.35;
+      mat.environmentIntensity = 0.18;
+      mat.emissiveColor = new Color3(0.0, 0.0, 0.0);
       mat.clearCoat.isEnabled = true;
-      mat.clearCoat.intensity = 0.52;
-      mat.clearCoat.roughness = 0.04;
+      mat.clearCoat.intensity = 0.24;
+      mat.clearCoat.roughness = 0.07;
       mat.clearCoat.indexOfRefraction = 1.376;
+      eyeMaterials.push(mat);
       mesh.receiveShadows = false;
     } else if (mName.includes("nila long waves")) {
-      mat.albedoColor = new Color3(0.32, 0.30, 0.32);
+      mat.albedoColor = new Color3(0.042, 0.036, 0.040);
       mat.metallic = 0.0;
-      mat.roughness = 0.74;
-      mat.specularIntensity = 0.08;
-      mat.environmentIntensity = 0.12;
+      mat.roughness = 0.44;
+      mat.specularIntensity = 0.38;
+      mat.environmentIntensity = 0.30;
       mat.backFaceCulling = false;
       mat.transparencyMode = 3;
-      mat.alphaCutOff = 0.12;
-      mat.needDepthPrePass = true;
-      mat.anisotropy.isEnabled = false;
-      mat.sheen.isEnabled = false;
+      mat.alphaCutOff = 0.14;
+      mat.needDepthPrePass = false;
+      mat.anisotropy.isEnabled = true;
+      mat.anisotropy.intensity = 0.65;
+      mat.anisotropy.direction = new Vector2(0, 1);
+      mat.sheen.isEnabled = true;
+      mat.sheen.intensity = 0.16;
+      mat.sheen.color = new Color3(0.18, 0.14, 0.14);
+      hairMaterials.push(mat);
       if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
         attachedPlugins.push(new NilaSkinBiomechPlugin(mat, uniformState, false, true));
       }
@@ -1043,36 +1087,50 @@ export function configureNilaMaterials(scene, meshes, uniformState, enablePrePas
     } else if (mName.includes("fitted cards") || mName.includes("eyebrows") || mName.includes("lashes")) {
       mat.backFaceCulling = false;
       if (mName.includes("fitted cards")) {
-        mat.albedoColor = new Color3(0.24, 0.22, 0.24);
-        mat.roughness = 0.80;
-        mat.specularIntensity = 0.05;
-        mat.environmentIntensity = 0.10;
+        mat.albedoColor = new Color3(0.036, 0.031, 0.035);
+        mat.roughness = 0.50;
+        mat.specularIntensity = 0.32;
+        mat.environmentIntensity = 0.24;
         mat.transparencyMode = 3;
         mat.alphaCutOff = 0.34;
-        mat.needDepthPrePass = true;
-        mat.anisotropy.isEnabled = false;
-        mat.sheen.isEnabled = false;
+        mat.needDepthPrePass = false;
+        mat.anisotropy.isEnabled = true;
+        mat.anisotropy.intensity = 0.58;
+        mat.anisotropy.direction = new Vector2(0, 1);
+        mat.sheen.isEnabled = true;
+        mat.sheen.intensity = 0.14;
+        mat.sheen.color = new Color3(0.16, 0.12, 0.12);
+        hairMaterials.push(mat);
         if (!mat.pluginManager?.getPlugin("NilaSkinBiomech")) {
           attachedPlugins.push(new NilaSkinBiomechPlugin(mat, uniformState, false, true));
         }
       } else if (mName.includes("lashes")) {
-        mesh.isVisible = false;
+        mesh.isVisible = true;
+        mat.albedoColor = new Color3(0.014, 0.011, 0.011);
+        mat.roughness = 0.42;
+        mat.specularIntensity = 0.14;
+        mat.transparencyMode = 2;
+        mat.alpha = 0.86;
+        mat.needDepthPrePass = false;
+        mat.backFaceCulling = false;
+        mesh.receiveShadows = false;
+        lashMeshes.push(mesh);
       } else {
         mat.transparencyMode = 2;
-        mat.alpha = 0.78;
+        mat.alpha = 0.82;
         mat.needDepthPrePass = false;
-        mat.albedoColor = new Color3(0.022, 0.018, 0.018);
-        mat.roughness = 0.46;
+        mat.albedoColor = new Color3(0.015, 0.012, 0.012);
+        mat.roughness = 0.38;
         mat.anisotropy.isEnabled = true;
-        mat.anisotropy.intensity = 0.22;
+        mat.anisotropy.intensity = 0.34;
       }
     } else if (mName.includes("enamel") || mName.includes("gums")) {
-      mat.albedoColor = new Color3(0.84, 0.80, 0.75);
+      mat.albedoColor = new Color3(0.86, 0.82, 0.77);
       mat.clearCoat.isEnabled = true;
-      mat.clearCoat.intensity = 0.24;
-      mat.clearCoat.roughness = 0.22;
+      mat.clearCoat.intensity = 0.36;
+      mat.clearCoat.roughness = 0.16;
     }
   }
 
-  return { detailTex, attachedPlugins, byName };
+  return { detailTex, attachedPlugins, byName, skinMaterials, eyeMaterials, hairMaterials, lashMeshes };
 }

@@ -86,6 +86,35 @@
           </div>
         </div>
 
+        <section id="voice-dock" class="voice-dock" aria-label="Nila Live Voice &amp; Soul Chat">
+          <div class="voice-top-row">
+            <span class="voice-dot" id="voice-speaking-dot" aria-hidden="true"></span>
+            <p id="nila-speech-subtitle" class="voice-subtitle">
+              "Hey, I'm Nila. Talk to me or ask to change my look, lighting, or hair anytime."
+            </p>
+            <div class="voice-pill-group">
+              <button id="btn-auto-realism-pill" type="button" class="voice-mini-btn" aria-pressed="false" title="Toggle infinite GTA-6 auto-enhancement">
+                GTA-6 AI: Ready
+              </button>
+              <button id="btn-voice-speaker" type="button" class="voice-mini-btn is-on" aria-pressed="true" title="Toggle Nila spoken audio">
+                Voice On
+              </button>
+            </div>
+          </div>
+          <form id="voice-chat-form" class="voice-input-row">
+            <button id="btn-voice-mic" type="button" class="voice-mic-btn" aria-pressed="false" title="Speak with microphone">
+              Mic
+            </button>
+            <input
+              id="voice-chat-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Talk to Nila (e.g. 'My name is Alex, switch to Golden Hour silk skirt')…"
+            />
+            <button id="btn-voice-send" type="submit" class="voice-send-btn">Talk</button>
+          </form>
+        </section>
+
         <section class="pose-dock" aria-label="Biomechanical Poses &amp; Motion">
           <div class="pose-dock-header">
             <span class="dock-label">Movement, Gait &amp; Muscle Test Poses</span>
@@ -120,6 +149,11 @@
             <h2 class="loading-title">Nila Biomechanical Stage</h2>
             <p id="loading-status" class="loading-sub">Booting Babylon 9 WebGPU / WebGL2 + Havok Physics…</p>
             <progress id="loading-progress" max="100" value="8"></progress>
+            <div id="loading-safe-actions" class="loading-safe-actions">
+              <button id="btn-safe-webgl" class="btn btn-secondary loading-safe-btn" type="button">
+                Switch to WebGL2 Safe Mode
+              </button>
+            </div>
           </div>
         </div>
       </main>
@@ -129,7 +163,8 @@
           <button type="button" role="tab" id="tab-boutique" aria-controls="panel-boutique" aria-selected="true">Boutique</button>
           <button type="button" role="tab" id="tab-shape" aria-controls="panel-shape" aria-selected="false">Shape &amp; Fit</button>
           <button type="button" role="tab" id="tab-rig" aria-controls="panel-rig" aria-selected="false">Face &amp; Rig</button>
-          <button type="button" role="tab" id="tab-physics" aria-controls="panel-physics" aria-selected="false">Physics &amp; Skin</button>
+          <button type="button" role="tab" id="tab-physics" aria-controls="panel-physics" aria-selected="false">Physics</button>
+          <button type="button" role="tab" id="tab-nila-ai" aria-controls="panel-nila-ai" aria-selected="false">AI &amp; VFX</button>
         </div>
 
         <div class="drawer-panels">
@@ -583,6 +618,90 @@
                   <li><strong>Havok Physics V2:</strong> 14 articulated skeleton capsule colliders + 15 6DoF full-body spring soft-tissue nodes.</li>
                   <li><strong>Skin Photophysics:</strong> 4K Albedo, Normal Pores, Cavity AO, Regional Velvet/T-Zone Roughness, SubSurface SSS &amp; Vellus Sheen.</li>
                 </ul>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: NILA AI, VOICE, SOUL MEMORY & GTA-6 VFX -->
+          <section id="panel-nila-ai" class="tab-panel" role="tabpanel" aria-labelledby="tab-nila-ai" hidden>
+            <div class="panel-inner">
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>GTA-6 Hyper-Realism Auto-Enhancer</h2>
+                  <span class="section-note" id="realism-score-val">92%</span>
+                </div>
+                <div class="m-track" style="block-size:9px; margin-block-end:8px;">
+                  <div id="realism-score-bar" class="m-fill accent" style="inline-size:92%;"></div>
+                </div>
+                <div class="chip-grid" style="margin-block-end:8px;">
+                  <button id="btn-realism-toggle" type="button" class="btn btn-primary" aria-pressed="false">
+                    Auto-Enhance Loop (Infinite)
+                  </button>
+                  <button id="btn-realism-step" type="button" class="btn btn-secondary">
+                    Step +1 Upgrade
+                  </button>
+                </div>
+                <div class="touch-zone-card">
+                  <div class="touch-zone-row"><span>Refiner Engine</span><strong id="realism-engine-name">Puter AI + Photophysics</strong></div>
+                  <div class="touch-zone-row"><span>Loop Status</span><strong id="realism-status-text">Ready</strong></div>
+                  <div class="touch-zone-row"><span>Passes / Retries</span><strong id="realism-pass-meta">0 Passes · 0 Quota Waits</strong></div>
+                  <div class="touch-zone-row"><span>Dermal / Ocular / Hair</span><strong id="realism-pillar-top">--</strong></div>
+                  <div class="touch-zone-row"><span>FEM / VFX / Life / WHR</span><strong id="realism-pillar-bot">--</strong></div>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>GTA-6 Cinema Lighting &amp; VFX</h2>
+                  <span class="section-note">Real-Time Post &amp; Cuticle</span>
+                </div>
+                <div class="chip-grid" role="group" aria-label="Cinematic Lighting Presets">
+                  <button type="button" class="chip-btn is-active" data-vfx-preset="gta6">GTA-6 Cinema</button>
+                  <button type="button" class="chip-btn" data-vfx-preset="golden_hour">Golden Hour</button>
+                  <button type="button" class="chip-btn" data-vfx-preset="editorial">Editorial Studio</button>
+                  <button type="button" class="chip-btn" data-vfx-preset="rain_neon">Monsoon Neon</button>
+                </div>
+                <div class="chip-grid" style="margin-block-start:8px; margin-block-end:8px;">
+                  <button id="btn-vfx-particles" type="button" class="chip-btn is-active" aria-pressed="true">Rim Dust Motes: On</button>
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-exposure">ACES Cinema Exposure</label><output id="ov-exposure">1.18</output></div>
+                  <input id="v-exposure" type="range" min="0.75" max="1.65" step="0.02" value="1.18" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-contrast">Tone Contrast</label><output id="ov-contrast">1.18</output></div>
+                  <input id="v-contrast" type="range" min="0.85" max="1.55" step="0.02" value="1.18" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-hair-gloss">Hair Kajiya-Kay Gloss</label><output id="ov-hair-gloss">0.86</output></div>
+                  <input id="v-hair-gloss" type="range" min="0.25" max="1.50" step="0.03" value="0.86" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label-row"><label for="v-eye-wet">Cornea Tear-Film Specular</label><output id="ov-eye-wet">0.24</output></div>
+                  <input id="v-eye-wet" type="range" min="0.08" max="0.80" step="0.02" value="0.24" />
+                </div>
+              </div>
+
+              <div class="section-block">
+                <div class="section-head">
+                  <h2>Nila Soul, Voice &amp; Live Memory</h2>
+                  <span class="section-note" id="memory-bond-badge">Bond 42%</span>
+                </div>
+                <div class="touch-zone-card" style="margin-block-end:8px;">
+                  <div class="touch-zone-row"><span>Identity</span><strong>Nila (Zahiris) · Kerala / Anglo-Indian</strong></div>
+                  <div class="touch-zone-row"><span>Current Mood</span><strong id="memory-mood-val">playful-warm</strong></div>
+                  <div class="touch-zone-row"><span>Remembered Name</span><strong id="memory-user-name">Friend (Unset)</strong></div>
+                  <div class="touch-zone-row"><span>Voice / Lip-Sync</span><strong id="voice-backend-val">Ready (51 ARKit Morphs)</strong></div>
+                </div>
+                <div class="section-head" style="margin-block-start:6px;">
+                  <span class="dock-label">Learned Facts &amp; Preferences</span>
+                  <button id="btn-reset-memory" type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:11px;">Reset Memory</button>
+                </div>
+                <ul id="memory-facts-list" class="physics-notes" style="margin-block-end:10px;"></ul>
+                <div class="section-head">
+                  <span class="dock-label">Conversation Transcript</span>
+                </div>
+                <div id="memory-chat-log" class="memory-chat-log"></div>
               </div>
             </div>
           </section>

@@ -1,6 +1,9 @@
 import { createBabylonNilaStudio } from "./babylon/babylonStudio.js";
 import { NILA_MASTER_SPEC_DEFAULTS } from "./babylon/muscleBiomechanics.js";
 import { computeAnthropometricMetrics, NILA_MASTER_SPEC_PROMPT, PuterSculptAgent } from "./babylon/puterSculptAgent.js";
+import { NilaSoulMemory } from "./babylon/nilaMemory.js";
+import { NilaVoiceLipSync } from "./babylon/speechLipSync.js";
+import { evaluateRealismScore, HyperRealismRefiner } from "./babylon/hyperRealismEngine.js";
 
 function syncSliderProgress(input) {
   const min = parseFloat(input.min || "0");
@@ -32,6 +35,40 @@ async function bootStudio() {
   const loadingOverlay = document.getElementById("loading-overlay");
   const loadingStatus = document.getElementById("loading-status");
   const loadingProgress = document.getElementById("loading-progress");
+  const btnSafeWebgl = document.getElementById("btn-safe-webgl");
+
+  if (btnSafeWebgl) {
+    btnSafeWebgl.addEventListener("click", () => {
+      try {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("renderer", "webgl");
+        window.location.replace(nextUrl.toString());
+      } catch {
+        window.location.href = "?renderer=webgl";
+      }
+    });
+  }
+
+  const safeTimer = setTimeout(() => {
+    btnSafeWebgl?.classList.add("is-prominent");
+  }, 4500);
+
+  const reportBootFailure = (msg) => {
+    if (loadingOverlay) loadingOverlay.classList.remove("is-hidden");
+    if (loadingStatus && msg) loadingStatus.textContent = msg;
+    btnSafeWebgl?.classList.add("is-prominent");
+  };
+  window.addEventListener("error", (ev) => {
+    if (loadingOverlay && !loadingOverlay.classList.contains("is-hidden")) {
+      reportBootFailure(`Load Error: ${ev?.message || "Unexpected runtime error"}`);
+    }
+  });
+  window.addEventListener("unhandledrejection", (ev) => {
+    if (loadingOverlay && !loadingOverlay.classList.contains("is-hidden")) {
+      const msg = ev?.reason?.message || String(ev?.reason || "Async initialization failed");
+      reportBootFailure(`Load Error: ${msg}`);
+    }
+  });
 
   document.querySelectorAll('input[type="range"]').forEach((el) => {
     syncSliderProgress(el);
@@ -156,11 +193,13 @@ async function bootStudio() {
       },
     });
 
+    clearTimeout(safeTimer);
     if (loadingOverlay) loadingOverlay.classList.add("is-hidden");
     window.__nilaStudio = studio;
   } catch (err) {
+    clearTimeout(safeTimer);
     console.error("Failed to initialize Babylon Nila Studio:", err);
-    if (loadingStatus) loadingStatus.textContent = `Engine Error: ${err?.message || err}`;
+    reportBootFailure(`Engine Error: ${err?.message || err}`);
     return;
   }
 
@@ -228,7 +267,27 @@ async function bootStudio() {
       b.classList.toggle("is-active", active);
       b.setAttribute("aria-pressed", active ? "true" : "false");
     });
+
+    const vfx = studio.getGraphicsProfile?.();
+    if (vfx) {
+      setSliderVal("v-exposure", "ov-exposure", vfx.exposure);
+      setSliderVal("v-contrast", "ov-contrast", vfx.contrast);
+      setSliderVal("v-hair-gloss", "ov-hair-gloss", vfx.hairGloss);
+      setSliderVal("v-eye-wet", "ov-eye-wet", vfx.eyeWetness);
+      document.querySelectorAll("[data-vfx-preset]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-vfx-preset") === vfx.lightingPreset);
+      });
+      const pBtn = document.getElementById("btn-vfx-particles");
+      if (pBtn) {
+        const on = vfx.particlesEnabled !== false;
+        pBtn.classList.toggle("is-active", on);
+        pBtn.setAttribute("aria-pressed", on ? "true" : "false");
+        pBtn.textContent = on ? "Rim Dust Motes: On" : "Rim Dust Motes: Off";
+      }
+    }
   }
+
+  let refreshRealismUI = () => {};
 
   const updatePuterStatusUI = (info) => {
     const cntEl = document.getElementById("ai-commit-count");
@@ -251,9 +310,136 @@ async function bootStudio() {
     onChange: (info) => {
       updatePuterStatusUI(info);
       syncUIFromStudio();
+      refreshRealismUI();
     },
   });
   window.__nilaSculpt = sculptAgent;
+  studio.sculptAgent = sculptAgent;
+
+  const renderMemoryUI = (summary) => {
+    if (!summary) return;
+    const setTxt = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+    setTxt("memory-bond-badge", `Bond ${summary.rapportPct}% · ${summary.trustLevel}`);
+    setTxt("memory-mood-val", summary.mood || "playful-warm");
+    setTxt("memory-user-name", summary.userName || "Friend (Tell Nila your name)");
+    const factsEl = document.getElementById("memory-facts-list");
+    if (factsEl) {
+      factsEl.replaceChildren();
+      for (const fact of (summary.facts || []).slice(-8)) {
+        const li = document.createElement("li");
+        li.textContent = fact;
+        factsEl.appendChild(li);
+      }
+    }
+    const logEl = document.getElementById("memory-chat-log");
+    if (logEl) {
+      logEl.replaceChildren();
+      for (const msg of (summary.messages || []).slice(-12)) {
+        const div = document.createElement("div");
+        div.className = `memory-msg ${msg.role === "user" ? "user" : "nila"}`;
+        div.textContent = `${msg.role === "user" ? (summary.userName || "You") : "Nila"}: ${msg.text}`;
+        if (msg.patchSummary) {
+          const meta = document.createElement("span");
+          meta.className = "memory-msg-meta";
+          meta.textContent = `Updated: ${msg.patchSummary}`;
+          div.appendChild(meta);
+        }
+        logEl.appendChild(div);
+      }
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  };
+
+  const nilaMemory = new NilaSoulMemory(renderMemoryUI);
+  studio.nilaMemory = nilaMemory;
+  nilaMemory.syncFromCloud().catch(() => {});
+  renderMemoryUI(nilaMemory.getSummary());
+
+  const voiceSync = new NilaVoiceLipSync({
+    onStateChange: (vs) => {
+      const dot = document.getElementById("voice-speaking-dot");
+      const subEl = document.getElementById("nila-speech-subtitle");
+      const spkBtn = document.getElementById("btn-voice-speaker");
+      const micBtn = document.getElementById("btn-voice-mic");
+      const bkEl = document.getElementById("voice-backend-val");
+      if (dot) {
+        dot.classList.toggle("is-speaking", Boolean(vs.speaking));
+        dot.classList.toggle("is-listening", Boolean(vs.listening));
+      }
+      if (subEl && vs.subtitle) subEl.textContent = `"${vs.subtitle}"`;
+      if (spkBtn) {
+        spkBtn.classList.toggle("is-on", Boolean(vs.voiceEnabled));
+        spkBtn.setAttribute("aria-pressed", vs.voiceEnabled ? "true" : "false");
+        spkBtn.textContent = vs.voiceEnabled ? "Voice On" : "Muted";
+      }
+      if (micBtn) {
+        micBtn.classList.toggle("is-listening", Boolean(vs.listening));
+        micBtn.setAttribute("aria-pressed", vs.listening ? "true" : "false");
+        micBtn.textContent = vs.listening ? "Listening…" : "Mic";
+      }
+      if (bkEl && vs.backend) bkEl.textContent = vs.backend;
+    },
+    onTranscript: ({ interim, final }) => {
+      const inp = document.getElementById("voice-chat-input");
+      if (inp && (interim || final)) inp.value = final || interim;
+      if (final) {
+        document.getElementById("voice-chat-form")?.requestSubmit?.();
+      }
+    },
+  });
+  studio.voiceSync = voiceSync;
+
+  studio.scene.onBeforeRenderObservable.add(() => {
+    const dt = Math.min(0.05, (studio.engine.getDeltaTime?.() || 16) * 0.001);
+    const sample = voiceSync.sampleVisemes(dt);
+    biomech.setSpeechVisemes?.(sample.visemes, sample.headNodPitch, sample.headNodYaw, sample.speaking);
+  });
+
+  const renderRealismState = (rs) => {
+    if (!rs) return;
+    const score = rs.score || evaluateRealismScore(studio, sculptAgent);
+    const setTxt = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+    setTxt("realism-score-val", `${score.total}%`);
+    const bar = document.getElementById("realism-score-bar");
+    if (bar) bar.style.inlineSize = `${score.total}%`;
+    setTxt("realism-engine-name", rs.lastEngine);
+    setTxt("realism-status-text", rs.statusText);
+    setTxt("realism-pass-meta", `${rs.iteration} Passes · ${rs.rateLimitHits} Quota Waits`);
+    if (score.pillars) {
+      setTxt("realism-pillar-top", `${score.pillars.dermalOptics}% / ${score.pillars.ocularOptics}% / ${score.pillars.trichologyHair}%`);
+      setTxt("realism-pillar-bot", `${score.pillars.softTissueFem}% / ${score.pillars.cinematicVfx}% / ${score.pillars.behavioralLife}% / ${score.pillars.anatomicalRatio}%`);
+    }
+    const toggleBtn = document.getElementById("btn-realism-toggle");
+    const pillBtn = document.getElementById("btn-auto-realism-pill");
+    if (toggleBtn) {
+      toggleBtn.setAttribute("aria-pressed", rs.running ? "true" : "false");
+      toggleBtn.textContent = rs.running
+        ? rs.status === "rate_limit_waiting"
+          ? `Waiting Quota (${rs.waitRemainingSec}s) · Stop`
+          : `Auto-Enhancing #${rs.iteration} · Pause`
+        : "Auto-Enhance Loop (Infinite)";
+    }
+    if (pillBtn) {
+      pillBtn.classList.toggle("is-active", rs.running);
+      pillBtn.setAttribute("aria-pressed", rs.running ? "true" : "false");
+      pillBtn.textContent = rs.running
+        ? rs.status === "rate_limit_waiting"
+          ? `Wait ${rs.waitRemainingSec}s`
+          : `AI ${score.total}%`
+        : `GTA-6 AI: ${score.total}%`;
+    }
+  };
+
+  const realismRefiner = new HyperRealismRefiner(studio, sculptAgent, renderRealismState);
+  studio.realismRefiner = realismRefiner;
+  refreshRealismUI = () => renderRealismState(realismRefiner.getState());
+  refreshRealismUI();
 
   // Header Actions
   const btnBackdrop = document.getElementById("btn-backdrop-mode");
@@ -627,6 +813,100 @@ async function bootStudio() {
     btnOilGlow.setAttribute("aria-pressed", on ? "true" : "false");
   });
 
+  // GTA-6 Hyper-Realism Auto-Enhancer Controls
+  const toggleRealismLoop = () => {
+    if (realismRefiner.running) realismRefiner.stop("Paused by user");
+    else realismRefiner.start();
+  };
+  document.getElementById("btn-realism-toggle")?.addEventListener("click", toggleRealismLoop);
+  document.getElementById("btn-auto-realism-pill")?.addEventListener("click", toggleRealismLoop);
+  document.getElementById("btn-realism-step")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-realism-step");
+    if (btn) btn.disabled = true;
+    try {
+      await realismRefiner.stepOnce();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  // GTA-6 Cinema Lighting & VFX Controls
+  document.querySelectorAll("[data-vfx-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.getAttribute("data-vfx-preset");
+      studio.setLightingPreset?.(key);
+      syncUIFromStudio();
+      refreshRealismUI();
+    });
+  });
+
+  document.getElementById("btn-vfx-particles")?.addEventListener("click", () => {
+    const cur = studio.getGraphicsProfile?.()?.particlesEnabled !== false;
+    studio.applyGraphicsProfile?.({ particlesEnabled: !cur });
+    syncUIFromStudio();
+    refreshRealismUI();
+  });
+
+  bindRange("v-exposure", "ov-exposure", (v) => {
+    studio.applyGraphicsProfile?.({ exposure: v });
+    refreshRealismUI();
+  });
+  bindRange("v-contrast", "ov-contrast", (v) => {
+    studio.applyGraphicsProfile?.({ contrast: v });
+    refreshRealismUI();
+  });
+  bindRange("v-hair-gloss", "ov-hair-gloss", (v) => {
+    studio.applyGraphicsProfile?.({ hairGloss: v });
+    refreshRealismUI();
+  });
+  bindRange("v-eye-wet", "ov-eye-wet", (v) => {
+    studio.applyGraphicsProfile?.({ eyeWetness: v });
+    refreshRealismUI();
+  });
+
+  // Live Puter AI Voice Conversation, Lip-Sync & Memory Reset
+  const voiceForm = document.getElementById("voice-chat-form");
+  const voiceInput = document.getElementById("voice-chat-input");
+  const voiceSendBtn = document.getElementById("btn-voice-send");
+  let speakingBusy = false;
+
+  const submitVoiceMessage = async (rawText) => {
+    const text = String(rawText || "").trim();
+    if (!text || speakingBusy) return;
+    speakingBusy = true;
+    if (voiceSendBtn) voiceSendBtn.disabled = true;
+    try {
+      const realismRep = evaluateRealismScore(studio, sculptAgent);
+      const res = await sculptAgent.chatWithNila(text, nilaMemory, realismRep);
+      if (voiceInput) voiceInput.value = "";
+      syncUIFromStudio();
+      refreshRealismUI();
+      if (res?.reply) {
+        await voiceSync.speak(res.reply);
+      }
+    } finally {
+      speakingBusy = false;
+      if (voiceSendBtn) voiceSendBtn.disabled = false;
+    }
+  };
+
+  voiceForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitVoiceMessage(voiceInput?.value || "");
+  });
+
+  document.getElementById("btn-voice-mic")?.addEventListener("click", () => {
+    voiceSync.toggleMicrophone();
+  });
+  document.getElementById("btn-voice-speaker")?.addEventListener("click", () => {
+    voiceSync.setVoiceEnabled(!voiceSync.voiceEnabled);
+  });
+  document.getElementById("btn-reset-memory")?.addEventListener("click", () => {
+    nilaMemory.resetMemory();
+    voiceSync.stopSpeaking();
+    renderMemoryUI(nilaMemory.getSummary());
+  });
+
   // Reset Button
   document.getElementById("btn-reset-studio")?.addEventListener("click", () => {
     biomech.pose = NILA_MASTER_SPEC_DEFAULTS.pose;
@@ -651,6 +931,9 @@ async function bootStudio() {
     biomech.veinGain = NILA_MASTER_SPEC_DEFAULTS.optics.veinGain;
     biomech.creaseGain = NILA_MASTER_SPEC_DEFAULTS.optics.creaseGain;
     biomech.flushGain = NILA_MASTER_SPEC_DEFAULTS.optics.flushGain;
+    if (skinMat?.subSurface) skinMat.subSurface.translucencyIntensity = 0.56;
+    if (skinMat?.sheen) skinMat.sheen.intensity = 0.26;
+    if (skinMat) skinMat.roughness = 0.72;
     wardrobe.swatchColor("charcoal");
     wardrobe.setPrintMode("ribbed");
     wardrobe.setLook("skinfit");
@@ -661,6 +944,8 @@ async function bootStudio() {
     havok.setGravityMode?.("stand");
     studio.setLookMode("studio");
     studio.setBackdropMode("atelier");
+    studio.setLightingPreset?.("gta6");
+    studio.applyGraphicsProfile?.({ hairGloss: 0.86, eyeWetness: 0.24, skinRoughness: 0.72, particlesEnabled: true });
     studio.setOilGlow(false);
     studio.setWireframeOverlay(false);
     studio.setCameraView("front");
@@ -686,9 +971,11 @@ async function bootStudio() {
     });
     document.querySelectorAll("[data-gesture]").forEach((b) => b.classList.toggle("is-active", b.getAttribute("data-gesture") === "pull"));
     syncUIFromStudio();
+    refreshRealismUI();
   });
 
   syncUIFromStudio();
+  refreshRealismUI();
 }
 
 bootStudio();
